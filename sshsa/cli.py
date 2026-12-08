@@ -10,7 +10,7 @@ from .sshprobe import probe_ssh, SSHProbeError
 from .handshake import verify_handshake, HandshakeError
 from .policy import evaluate
 from .cve import collect_cve_data
-from .report import render_console, write_reports
+from .report import render_console, write_reports, supports_color
 
 
 def _valid_target(value: str) -> str:
@@ -26,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--target", required=True, type=_valid_target, help="Authorized target IP address or hostname")
     parser.add_argument("--port", type=int, default=22)
     parser.add_argument("--timeout", type=float, default=5.0)
-    parser.add_argument("--output", default="ssh-audit-report", help="Output filename prefix")
+    parser.add_argument("--output", default="report", help="Directory where audit reports are saved (default: reports/)",)
     parser.add_argument("--format", choices=["json", "html", "all"], default="all")
     parser.add_argument("--no-cve", action="store_true", help="Skip online NVD enrichment")
     parser.add_argument("--verify-handshake", action="store_true", help="Complete an unauthenticated SSH handshake and collect negotiated algorithms/host-key fingerprint (requires Paramiko)")
@@ -94,13 +94,20 @@ def main() -> int:
         "scope_limitations": [
             "No Nmap, NSE, SSH authentication, command execution, brute force, or denial-of-service tests are used.",
             "The probe reads the SSH identification string and initial plaintext KEXINIT only.",
-            "Host key fingerprints are not collected in this release; host-key algorithm names are only enumerated.",
             "Negotiated algorithms are not verified because the key exchange is not completed.",
             "Remote banner matching cannot reliably identify vendor backports or installed package versions.",
             "No military certification or formal compliance attestation is issued.",
-        ],
+        ] + (
+        [
+            "Host-key fingerprints and negotiated algorithms are collected only to the extent exposed by the completed handshake and installed SSH library."
+        ]
+        if handshake and handshake.get("completed")
+        else [
+            "Host-key fingerprints and negotiated algorithms are not verified because a completed handshake was not obtained."
+        ]
+    ),
     }
-    print(render_console(data))
+    print(render_console(data, color=supports_color()))
     formats = ["json", "html"] if args.format == "all" else [args.format]
     for path in write_reports(data, args.output, formats):
         print(f"Report written: {path}")

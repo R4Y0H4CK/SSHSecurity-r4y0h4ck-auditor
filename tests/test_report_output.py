@@ -1,0 +1,202 @@
+
+import json
+import re
+
+from sshsa.report import (
+    render_console,
+    write_reports,
+    _cvss_severity,
+)
+
+
+def sample_data():
+    return {
+        "generated_at": "2026-12-08T20:30:45+00:00",
+        "target": "192.168.1.10",
+        "port": 22,
+        "banner": "OpenSSH",
+        "evaluation": {
+            "posture": "RECOMENDADO",
+            "findings": [
+                {
+                    "classification": "RECOMENDADO",
+                    "type": "KEX",
+                    "algorithm": "mlkem768x25519-sha256",
+                },
+                {
+                    "classification": "SEGURO",
+                    "type": "CIPHER",
+                    "algorithm": "chacha20-poly1305@openssh.com",
+                },
+                {
+                    "classification": "DÉBIL",
+                    "type": "MAC",
+                    "algorithm": "hmac-sha1",
+                },
+                {
+                    "classification": "INSEGURO",
+                    "type": "KEX",
+                    "algorithm": "diffie-hellman-group1-sha1",
+                },
+            ],
+            "pqc": {},
+        },
+        "negotiation_prediction": {},
+        "cve": {
+            "nvd": {
+                "items": [
+                    {
+                        "id": "CVE-2026-10001",
+                        "description": "Critical test vulnerability",
+                        "cvss_version": "3.1",
+                        "cvss_score": 9.8,
+                        "cvss_severity": "CRITICAL",
+                    },
+                    {
+                        "id": "CVE-2026-10002",
+                        "description": "High test vulnerability",
+                        "cvss_version": "4.0",
+                        "cvss_score": 8.0,
+                        "cvss_severity": "HIGH",
+                    },
+                    {
+                        "id": "CVE-2026-10003",
+                        "description": "Medium test vulnerability",
+                        "cvss_version": "3.1",
+                        "cvss_score": 5.5,
+                        "cvss_severity": "MEDIUM",
+                    },
+                    {
+                        "id": "CVE-2026-10004",
+                        "description": "Low test vulnerability",
+                        "cvss_version": "3.1",
+                        "cvss_score": 2.5,
+                        "cvss_severity": "LOW",
+                    },
+                    {
+                        "id": "CVE-2026-10005",
+                        "description": "Unscored test vulnerability",
+                        "cvss_version": None,
+                        "cvss_score": None,
+                        "cvss_severity": None,
+                    },
+                ],
+                "error": None,
+            },
+            "vendor_advisories": None,
+        },
+    }
+
+
+def test_cvss_severity_thresholds():
+    assert _cvss_severity({"cvss_score": 9.0}) == "CRITICAL"
+    assert _cvss_severity({"cvss_score": 7.0}) == "HIGH"
+    assert _cvss_severity({"cvss_score": 4.0}) == "MEDIUM"
+    assert _cvss_severity({"cvss_score": 0.1}) == "LOW"
+    assert _cvss_severity({"cvss_score": 0.0}) == "NONE"
+    assert _cvss_severity({"cvss_score": None}) is None
+
+
+def test_console_colors_are_optional():
+    data = sample_data()
+
+    plain = render_console(data, color=False)
+    colored = render_console(data, color=True)
+
+    assert "\033[" not in plain
+    assert "\033[" in colored
+    assert "CVE-2026-10001" in plain
+    assert "CVSS v3.1: 9.8 (CRITICAL)" in plain
+
+
+def test_reports_use_target_timestamp_and_same_base(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    import sshsa.report as report_module
+
+    fixed_time = datetime(
+        2026, 12, 8, 15, 30, 45,
+        tzinfo=timezone.utc,
+    )
+
+    monkeypatch.setattr(
+        report_module,
+        "_execution_timestamp",
+        lambda data: fixed_time,
+    )
+
+    paths = write_reports(
+        sample_data(),
+        str(tmp_path),
+        ["json", "html"],
+    )
+
+    assert len(paths) == 2
+
+    names = {path.split("/")[-1] for path in paths}
+
+    expected_base = "SSH_report_192.168.1.10_2026-12-08_15-30-45"
+
+    assert f"{expected_base}.json" in names
+    assert f"{expected_base}.html" in names
+
+
+def test_json_preserves_cvss_data(tmp_path):
+    paths = write_reports(
+        sample_data(),
+        str(tmp_path),
+        ["json"],
+    )
+
+    report = json.loads(open(paths[0], encoding="utf-8").read())
+
+    first = report["cve"]["nvd"]["items"][0]
+
+    assert first["cvss_score"] == 9.8
+    assert first["cvss_severity"] == "CRITICAL"
+
+
+def test_existing_reports_are_not_overwritten(tmp_path):
+    first = write_reports(
+        sample_data(),
+        str(tmp_path),
+        ["json", "html"],
+    )
+
+    second = write_reports(
+        sample_data(),
+        str(tmp_path),
+        ["json", "html"],
+    )
+
+    assert set(first).isdisjoint(set(second))
+    assert all(path.endswith("_01.json") or path.endswith("_01.html")
+               for path in second)
+
+
+def test_ipv6_target_filename_is_sanitized(tmp_path):
+    data = sample_data()
+    data["target"] = "2001:db8::10"
+
+    paths = write_reports(
+        data,
+        str(tmp_path),
+        ["json"],
+    )
+
+    assert "2001_db8_10" in paths[0]
+
+
+def test_html_contains_cvss_colors(tmp_path):
+    paths = write_reports(
+        sample_data(),
+        str(tmp_path),
+        ["html"],
+    )
+
+    content = open(paths[0], encoding="utf-8").read()
+
+    assert "#8B0000" in content
+    assert "#FF1744" in content
+    assert "#FF9800" in content
+    assert "#FFC107" in content
+
