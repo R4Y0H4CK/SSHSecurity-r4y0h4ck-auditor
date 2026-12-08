@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # SSH Security Auditor
 
 Standalone Python 3 CLI for unauthenticated SSH identification, initial KEXINIT enumeration, conservative cryptographic/PQC posture assessment, and vulnerability-data enrichment. **It does not use Nmap, NSE, Lua, or external SSH scanning binaries.**
@@ -126,3 +127,7 @@ The included policy is a starting point, not a universal standard. Review and ve
 ## License
 
 MIT. See `LICENSE`.
+=======
+# SSHSecurity-r4y0h4ck-auditor
+Independent Python 3 SSH security auditor.  Analyzes SSH cryptographic algorithms, hybrid post-quantum key exchange (PQC), host keys, protocol security and known CVEs. CLI and JSON/HTML reporting.
+>>>>>>> origin/main
