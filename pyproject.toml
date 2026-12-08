@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ssh-security-auditor"
+version = "0.2.0"
+description = "Standalone SSH cryptographic posture and post-quantum readiness auditor"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "SSH Security Auditor contributors"}]
+keywords = ["ssh", "security", "pqc", "audit", "cryptography"]
+classifiers = ["Programming Language :: Python :: 3", "Operating System :: OS Independent", "Topic :: Security"]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+handshake = ["paramiko>=3.5,<5"]
+all = ["pytest>=8.0", "paramiko>=3.5,<5"]
+
+[project.scripts]
+ssh-security-auditor = "sshsa.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["sshsa*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
