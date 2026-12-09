@@ -149,19 +149,30 @@ def render_console(data: dict, color: bool = False) -> str:
     elif nvd_items:
         lines.append(f"NVD records            : {len(nvd_items)}")
 
-    # Do not display generic keyword-only NVD records as target vulnerabilities.
+    # Do not display generic keyword-only or non-applicable NVD records
+    # as target vulnerabilities.
     for item in nvd_items[:50]:
         status = item.get("applicability") or item.get("status") or "CANDIDATE"
+        status = str(status).upper()
+
+        # Keep these records in the summary counts, but exclude them
+        # from the detailed vulnerability section.
+        if status == "LIKELY_NOT_AFFECTED":
+            continue
+
         if status == "CANDIDATE_REQUIRES_VERSION_AND_VENDOR_VALIDATION":
             line = _format_cve_line(item, item.get("description", ""))
             lines.append(_colorize(line, CVSS_COLORS.get(_cvss_severity(item)), color))
             continue
+
         description = item.get("description", "")
         line = _format_cve_line(item, description)
         lines.append(f"[{status}] {line.strip()}")
+
         rationale = item.get("applicability_rationale")
         if rationale:
             lines.append(f"    Rationale: {rationale}")
+
         if item.get("source_url"):
             lines.append(f"    Source: {item['source_url']}")
 

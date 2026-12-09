@@ -89,3 +89,50 @@ def test_report_renders_banner_version_and_applicability(tmp_path):
     assert "Upstream version      : 9.2p1" in output
     assert "[POTENTIAL]" in output
     assert "Vendor backport status unknown." in output
+
+def test_likely_not_affected_is_excluded_from_console_details():
+    data = sample_data()
+    data["cve"]["nvd"]["items"] = [
+        {
+            "id": "CVE-2026-20001",
+            "description": "Not applicable vulnerability",
+            "applicability": "LIKELY_NOT_AFFECTED",
+        },
+        {
+            "id": "CVE-2026-20002",
+            "description": "Potential vulnerability",
+            "applicability": "POTENTIAL",
+        },
+    ]
+    data["cve"]["nvd"]["applicability_counts"] = {
+        "LIKELY_NOT_AFFECTED": 1,
+        "POTENTIAL": 1,
+    }
+
+    output = render_console(data)
+
+    assert "LIKELY_NOT_AFFECTED" in output
+    assert "CVE-2026-20001" not in output
+    assert "CVE-2026-20002" in output
+    assert "[POTENTIAL]" in output
+
+
+def test_likely_not_affected_is_excluded_from_html_details(tmp_path):
+    from sshsa.report import _render_html
+
+    data = sample_data()
+    data["cve"]["nvd"]["items"] = [
+        {
+            "id": "CVE-2026-20001",
+            "description": "Not applicable vulnerability",
+            "applicability": "LIKELY_NOT_AFFECTED",
+        },
+    ]
+    data["cve"]["nvd"]["applicability_counts"] = {
+        "LIKELY_NOT_AFFECTED": 1,
+    }
+
+    output = _render_html(data)
+
+    assert "LIKELY_NOT_AFFECTED" in output
+    assert "CVE-2026-20001" not in output
