@@ -1,11 +1,13 @@
 from __future__ import annotations
+
 import argparse
-import json
 import math
 import re
 import sys
 from datetime import datetime, timezone
+
 from . import __version__
+from .banner import parse_ssh_banner
 from .sshprobe import probe_ssh, SSHProbeError
 from .handshake import verify_handshake, HandshakeError
 from .policy import evaluate
@@ -22,17 +24,25 @@ def _valid_target(value: str) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Standalone SSH cryptographic and PQC posture auditor (no Nmap)")
-    parser.add_argument("--target", required=True, type=_valid_target, help="Authorized target IP address or hostname")
+    parser = argparse.ArgumentParser(
+        description="Standalone SSH cryptographic and PQC posture auditor (no Nmap)"
+    )
+    parser.add_argument("--target", required=True, type=_valid_target,
+                        help="Authorized target IP address or hostname")
     parser.add_argument("--port", type=int, default=22)
     parser.add_argument("--timeout", type=float, default=5.0)
-    parser.add_argument("--output", default="report", help="Directory where audit reports are saved (default: reports/)",)
+    parser.add_argument("--output", default="report",
+                        help="Directory where audit reports are saved (default: report/)")
     parser.add_argument("--format", choices=["json", "html", "all"], default="all")
-    parser.add_argument("--no-cve", action="store_true", help="Skip online NVD enrichment")
-    parser.add_argument("--verify-handshake", action="store_true", help="Complete an unauthenticated SSH handshake and collect negotiated algorithms/host-key fingerprint (requires Paramiko)")
-    parser.add_argument("--package", help="Exact OS package name for OSV advisory lookup (e.g. openssh)")
-    parser.add_argument("--ecosystem", choices=["Debian", "Ubuntu"], help="Package ecosystem for OSV lookup")
-    parser.add_argument("--package-version", help="Exact installed package version, not SSH banner version")
+    parser.add_argument("--no-cve", action="store_true",
+                        help="Skip online NVD/OSV enrichment")
+    parser.add_argument("--verify-handshake", action="store_true",
+                        help="Complete an unauthenticated SSH handshake and collect negotiated algorithms/host-key fingerprint (requires Paramiko)")
+    parser.add_argument("--package", help="Exact OS package name for OSV advisory lookup (e.g. openssh-server)")
+    parser.add_argument("--ecosystem", choices=["Debian", "Ubuntu"],
+                        help="Package ecosystem for OSV lookup")
+    parser.add_argument("--package-version",
+                        help="Exact installed package version, not SSH banner version")
     return parser
 
 
@@ -44,18 +54,24 @@ def main() -> int:
     if not math.isfinite(args.timeout) or not 0.5 <= args.timeout <= 60:
         print("ERROR: timeout must be a finite value between 0.5 and 60 seconds", file=sys.stderr)
         return 2
-    if any([args.package, args.ecosystem, args.package_version]) and not all([args.package, args.ecosystem, args.package_version]):
+    if any([args.package, args.ecosystem, args.package_version]) and not all(
+        [args.package, args.ecosystem, args.package_version]
+    ):
         print("ERROR: --package, --ecosystem and --package-version must be supplied together", file=sys.stderr)
         return 2
+
     print(f"SSH Security Auditor {__version__} — authorized assessments only")
     try:
         probe = probe_ssh(args.target, args.port, args.timeout)
     except (OSError, SSHProbeError) as exc:
         print(f"ERROR: SSH probe failed: {exc}", file=sys.stderr)
         return 1
+
+    banner_info = parse_ssh_banner(probe.get("banner"))
     evaluation = evaluate(probe.get("algorithms", {}))
     handshake = None
     handshake_error = None
+
     if args.verify_handshake:
         try:
             handshake = verify_handshake(args.target, args.port, max(args.timeout, 8.0))
@@ -70,21 +86,40 @@ def main() -> int:
                 }
             else:
                 evaluation["pqc"]["negotiation_verified"] = False
-                evaluation["pqc"]["negotiation_note"] = "Handshake completed, but installed Paramiko did not expose the negotiated KEX name."
+                evaluation["pqc"]["negotiation_note"] = (
+                    "Handshake completed, but installed Paramiko did not expose the negotiated KEX name."
+                )
             evaluation["host_key"] = handshake.get("host_key")
         except HandshakeError as exc:
             handshake_error = str(exc)
-    product = "OpenSSH" if "openssh" in probe.get("banner", "").lower() else "SSH"
-    cve = {"nvd": {"items": [], "error": "Skipped by user"}, "vendor_advisories": None}
-    if not args.no_cve:
-        cve = collect_cve_data(product, args.package, args.ecosystem, args.package_version)
+
+    if args.no_cve:
+        cve = {
+            "nvd": {"items": [], "error": "Skipped by user",
+                    "matched_product_records": 0, "applicability_counts": {}},
+            "vendor_advisories": None,
+            "banner_assessment": banner_info,
+            "important_limitation": "CVE enrichment was disabled by the operator.",
+        }
+    else:
+        cve = collect_cve_data(
+            banner_info.get("product") or "SSH",
+            args.package, args.ecosystem, args.package_version,
+            banner=banner_info,
+        )
+
     data = {
-        "tool": "SSH Security Auditor", "version": __version__,
+        "tool": "SSH Security Auditor",
+        "version": __version__,
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "target": args.target, "port": args.port,
-        "banner": probe.get("banner"), "pre_banner": probe.get("pre_banner", []),
+        "target": args.target,
+        "port": args.port,
+        "banner": probe.get("banner"),
+        "banner_assessment": banner_info,
+        "pre_banner": probe.get("pre_banner", []),
         "protocol_v1_or_legacy": probe.get("protocol_v1_or_legacy", False),
-        "probe_note": probe.get("probe_note"), "elapsed_seconds": probe.get("elapsed_seconds"),
+        "probe_note": probe.get("probe_note"),
+        "elapsed_seconds": probe.get("elapsed_seconds"),
         "algorithms": probe.get("algorithms", {}),
         "negotiation_prediction": probe.get("negotiation_prediction"),
         "handshake_verification": handshake,
@@ -94,24 +129,23 @@ def main() -> int:
         "scope_limitations": [
             "No Nmap, NSE, SSH authentication, command execution, brute force, or denial-of-service tests are used.",
             "The probe reads the SSH identification string and initial plaintext KEXINIT only.",
-            "Negotiated algorithms are not verified because the key exchange is not completed.",
-            "Remote banner matching cannot reliably identify vendor backports or installed package versions.",
+            "Negotiated algorithms are not verified because the base probe does not complete key exchange.",
+            "CVE applicability is estimated from the banner's upstream version and NVD CPE ranges; vendor backports and exact package revisions cannot be verified remotely.",
+            "NVD CPE matches are not proof of vulnerability, exploitability, or absence of vendor patches.",
             "No military certification or formal compliance attestation is issued.",
         ] + (
-        [
-            "Host-key fingerprints and negotiated algorithms are collected only to the extent exposed by the completed handshake and installed SSH library."
-        ]
-        if handshake and handshake.get("completed")
-        else [
-            "Host-key fingerprints and negotiated algorithms are not verified because a completed handshake was not obtained."
-        ]
-    ),
+            ["Host-key fingerprints and negotiated algorithms are collected only to the extent exposed by the completed handshake and installed SSH library."]
+            if handshake and handshake.get("completed")
+            else ["Host-key fingerprints and negotiated algorithms are not verified because a completed handshake was not obtained."]
+        ),
     }
+
     print(render_console(data, color=supports_color()))
     formats = ["json", "html"] if args.format == "all" else [args.format]
     for path in write_reports(data, args.output, formats):
         print(f"Report written: {path}")
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
