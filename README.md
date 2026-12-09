@@ -2,7 +2,7 @@
 
 Independent Python 3 SSH security auditor. It analyzes SSH cryptographic algorithms, hybrid post-quantum key exchange (PQC), host-key identity signals, SSH protocol behavior, and version-scoped CVE references. It provides CLI, JSON, and HTML reports.
 
-> **Status:** experimental 0.2.0. This project is not a certified security scanner and does not issue military-grade or compliance certifications.
+> **Status:** Professional SSH scanner
 
 ## Capabilities
 
@@ -28,7 +28,7 @@ Possible states:
 - `UNKNOWN`: NVD does not provide a matching product CPE or its version bounds cannot be evaluated.
 - `VENDOR_FIXED_UNCONFIRMED`: reserved for future vendor-advisory evidence; it is not inferred from a generic banner.
 
-The parser never treats a banner comment such as `Debian-4` as an exact Debian package version. It does not infer Kali merely because a banner contains a generic Debian marker. The banner can suggest a vendor family, but it cannot prove the exact distribution release, package revision, build options, or whether a security backport is installed.
+The parser never treats a banner comment such as `Debian-4` as an exact Debian package version. It does not infer a derivative distribution simply because a banner contains a generic Debian identifier.. The banner can suggest a vendor family, but it cannot prove the exact distribution release, package revision, build options, or whether a security backport is installed.
 
 CVSS severity describes the severity of a CVE; it does not prove that the audited host is affected or exploitable. Algorithm weaknesses are evaluated separately and do not automatically imply a CVE.
 
@@ -42,7 +42,6 @@ CVSS severity describes the severity of a CVE; it does not prove that the audite
 - NVD CPE ranges are upstream product evidence, not distribution security advisories. Debian, Ubuntu, Kali, and other vendors may backport fixes without changing the upstream version shown in the banner.
 - Direct ingestion of Debian Security Tracker, Ubuntu USN/OVAL, Red Hat CSAF/errata, and other vendor advisory feeds is not yet implemented.
 - OSV results are queried only for exact package coordinates supplied by the operator; a remote SSH banner is not used as an OSV package version.
-- The term “military grade” is not a certification issued by this tool. `military_grade.awarded` remains false.
 
 ## Requirements
 
