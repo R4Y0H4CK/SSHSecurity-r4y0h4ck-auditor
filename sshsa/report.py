@@ -151,7 +151,7 @@ def render_console(data: dict, color: bool = False) -> str:
 
     # Do not display generic keyword-only or non-applicable NVD records
     # as target vulnerabilities.
-    for item in nvd_items[:50]:
+    for item in nvd_items:
         status = item.get("applicability") or item.get("status") or "CANDIDATE"
         status = str(status).upper()
 
