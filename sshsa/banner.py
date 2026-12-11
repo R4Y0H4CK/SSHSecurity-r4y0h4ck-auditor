@@ -12,6 +12,7 @@ from typing import Any
 
 
 _PRODUCT_PATTERNS = (
+    ("OpenSSH", re.compile(r"OpenSSH_for_Windows_(?P<version>[0-9][A-Za-z0-9._+-]*)", re.I)),
     ("OpenSSH", re.compile(r"OpenSSH[_-](?P<version>[0-9][A-Za-z0-9._+-]*)", re.I)),
     ("Dropbear", re.compile(r"dropbear[_-](?P<version>[0-9][A-Za-z0-9._+-]*)", re.I)),
     ("libssh", re.compile(r"libssh[_-](?P<version>[0-9][A-Za-z0-9._+-]*)", re.I)),
@@ -27,6 +28,7 @@ _VENDOR_HINTS = (
     ("AlmaLinux", ("alma",)),
     ("Amazon Linux", ("amzn", "amazon linux")),
     ("Alpine Linux", ("alpine",)),
+    ("Microsoft Windows", ("windows", "microsoft")),
     ("FreeBSD", ("freebsd",)),
     ("OpenBSD", ("openbsd",)),
     ("Cisco", ("cisco",)),
@@ -35,8 +37,8 @@ _VENDOR_HINTS = (
 )
 
 
-def _vendor_from_comment(comment: str) -> str | None:
-    lowered = comment.lower()
+def _vendor_from_comment(comment: str, software: str = "") -> str | None:
+    lowered = f"{software} {comment}".lower()
     matches = [name for name, hints in _VENDOR_HINTS if any(hint in lowered for hint in hints)]
     # A comment can contain multiple product/vendor strings. Do not choose
     # arbitrarily when more than one independent vendor hint is present.
@@ -86,11 +88,12 @@ def parse_ssh_banner(banner: Any) -> dict[str, Any]:
             result["supported_for_nvd_matching"] = True
             break
 
-    vendor = _vendor_from_comment(comment)
+    vendor = _vendor_from_comment(comment, software)
     result["vendor_hint"] = vendor
     result["os_family_hint"] = (
         "Debian-family" if vendor in {"Debian", "Ubuntu", "Kali"}
         else "Red-Hat-family" if vendor in {"Red Hat", "CentOS", "Rocky Linux", "AlmaLinux"}
+        else "Windows" if vendor == "Microsoft Windows"
         else vendor
     ) if vendor else None
 

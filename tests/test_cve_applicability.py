@@ -122,3 +122,118 @@ def test_cpe_not_applicable_version_marker_is_unknown():
     banner = parse_ssh_banner("SSH-2.0-OpenSSH_9.2p1")
     cve = _cve(_match(criteria="cpe:2.3:a:openbsd:openssh:-:*:*:*:*:*:*:*"))
     assert assess_cve_applicability(cve, banner)["applicability"] == "UNKNOWN"
+
+
+def test_wildcard_cpe_without_bounds_is_unknown():
+    assert _version_in_cpe_range("9.2p1", _match()) is None
+
+
+def test_nested_or_and_configuration_preserves_context_requirement():
+    banner = parse_ssh_banner("SSH-2.0-OpenSSH_9.2p1")
+    cve = {
+        "configurations": [{
+            "nodes": [{
+                "operator": "OR",
+                "nodes": [
+                    {"operator": "AND", "nodes": [
+                        {"cpeMatch": [_match(versionStartIncluding="9.0p1", versionEndExcluding="9.4p1")]},
+                        {"cpeMatch": [{
+                            "vulnerable": False,
+                            "criteria": "cpe:2.3:o:debian:debian_linux:12:*:*:*:*:*:*:*",
+                        }]},
+                    ]},
+                    {"operator": "AND", "nodes": [
+                        {"cpeMatch": [_match(versionStartIncluding="10.0p1", versionEndExcluding="10.4p1")]},
+                        {"cpeMatch": [{
+                            "vulnerable": False,
+                            "criteria": "cpe:2.3:o:redhat:enterprise_linux:9:*:*:*:*:*:*:*",
+                        }]},
+                    ]},
+                ],
+            }]
+        }]
+    }
+    result = assess_cve_applicability(cve, banner)
+    assert result["applicability"] == "POTENTIAL"
+    assert result["contextual_cpe"]
+
+
+def test_openssh_for_windows_banner_is_recognized_without_package_version():
+    result = parse_ssh_banner("SSH-2.0-OpenSSH_for_Windows_9.5")
+    assert result["product"] == "OpenSSH"
+    assert result["upstream_version"] == "9.5"
+    assert result["vendor_hint"] == "Microsoft Windows"
+    assert result["package_version"] is None
+
+
+def test_nvd_query_paginates_until_total_results(monkeypatch):
+    import urllib.parse
+    import sshsa.cve as cve_module
+    banner = parse_ssh_banner("SSH-2.0-OpenSSH_9.2p1")
+    records = [
+        {"cve": {"id": f"CVE-2026-3100{i}", "descriptions": [
+            {"lang": "en", "value": "Pagination fixture"}
+        ], "metrics": {}, "configurations": [{
+            "nodes": [{"cpeMatch": [
+                _match(versionStartIncluding="9.0p1", versionEndExcluding="9.4p1")
+            ]}]
+        }]}}
+        for i in range(3)
+    ]
+    calls = []
+
+    def fake_http(url, *args, **kwargs):
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        start = int(params["startIndex"][0])
+        calls.append(start)
+        return {
+            "totalResults": 3,
+            "vulnerabilities": records[start:start + 2],
+        }
+
+    monkeypatch.setattr(cve_module, "_http_json", fake_http)
+    result = cve_module.query_nvd("OpenSSH", 2, banner)
+    assert calls == [0, 2]
+    assert len(result["items"]) == 3
+    assert result["results_processed"] == 3
+
+
+def test_negated_cpe_node_is_not_promoted_to_positive_applicability():
+    banner = parse_ssh_banner("SSH-2.0-OpenSSH_9.2p1")
+    cve = {
+        "configurations": [{
+            "nodes": [{
+                "operator": "AND",
+                "negate": True,
+                "nodes": [{
+                    "cpeMatch": [
+                        _match(versionStartIncluding="9.0p1", versionEndExcluding="9.4p1")
+                    ]
+                }],
+            }]
+        }]
+    }
+    result = assess_cve_applicability(cve, banner)
+    assert result["applicability"] == "LIKELY_NOT_AFFECTED"
+    assert result["configuration_result"] == "FALSE"
+
+
+def test_debian_vendor_hint_does_not_match_rhel_only_platform_context():
+    banner = parse_ssh_banner("SSH-2.0-OpenSSH_9.2p1 Debian-4")
+    cve = {
+        "configurations": [{
+            "operator": "AND",
+            "nodes": [
+                {"cpeMatch": [
+                    _match(versionStartIncluding="8.0p1", versionEndExcluding="9.4p1")
+                ]},
+                {"cpeMatch": [{
+                    "vulnerable": False,
+                    "criteria": "cpe:2.3:o:redhat:enterprise_linux:5:*:*:*:*:*:*:*",
+                }]},
+            ],
+        }]
+    }
+    result = assess_cve_applicability(cve, banner)
+    assert result["applicability"] == "LIKELY_NOT_AFFECTED"
+    assert result["vendor_context_mismatch_cpe"]

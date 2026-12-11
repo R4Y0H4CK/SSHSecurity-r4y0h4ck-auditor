@@ -44,7 +44,8 @@ def _now() -> str:
 
 def _http_json(url: str, timeout: float = HTTP_TIMEOUT, data: dict | None = None) -> dict:
     body = None if data is None else json.dumps(data).encode("utf-8")
-    headers = {"User-Agent": "ssh-security-auditor/0.2.0", "Accept": "application/json"}
+    from . import __version__
+    headers = {"User-Agent": f"ssh-security-auditor/{__version__}", "Accept": "application/json"}
     if body is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=body, headers=headers)
@@ -229,12 +230,15 @@ def _version_in_cpe_range(version: str, cpe_match: dict) -> bool | None:
 
     if cpe_version == "-":
         return None
-    if cpe_version != "*":
+    if cpe_version == "*":
+        if not any(isinstance(bound, str) and bound for bound in (
+            start_i, start_e, end_i, end_e
+        )):
+            return None
+    else:
         exact = compare_versions(version, cpe_version)
         if exact is None:
             return None
-        # A concrete CPE version is an exact match unless explicit bounds
-        # additionally constrain it.
         if exact != 0:
             return False
 
@@ -254,49 +258,253 @@ def _version_in_cpe_range(version: str, cpe_match: dict) -> bool | None:
     return True
 
 
+def _tri_and(values: list[bool | None]) -> bool | None:
+    if any(value is False for value in values):
+        return False
+    if all(value is True for value in values):
+        return True
+    return None
+
+
+def _tri_or(values: list[bool | None]) -> bool | None:
+    if any(value is True for value in values):
+        return True
+    if all(value is False for value in values):
+        return False
+    return None
+
+
+def _banner_vendor_family(vendor_hint: str | None) -> str | None:
+    if not isinstance(vendor_hint, str):
+        return None
+    lowered = vendor_hint.lower()
+    if lowered in {"debian", "ubuntu", "kali"}:
+        return "debian-family"
+    if lowered in {"red hat", "centos", "rocky linux", "almalinux"}:
+        return "redhat-family"
+    if lowered == "microsoft windows":
+        return "windows-family"
+    if lowered == "amazon linux":
+        return "amazon-family"
+    if lowered == "alpine linux":
+        return "alpine-family"
+    if lowered == "freebsd":
+        return "freebsd-family"
+    if lowered == "openbsd":
+        return "openbsd-family"
+    return None
+
+
+def _cpe_vendor_family(parsed: tuple[str, str, str] | None) -> str | None:
+    if parsed is None:
+        return None
+    vendor, product, _version = parsed
+    vendor = vendor.lower()
+    product = product.lower()
+    if vendor in {"debian", "canonical", "kali"}:
+        return "debian-family"
+    if vendor in {"redhat", "red_hat", "centos", "rocky", "almalinux"}:
+        return "redhat-family"
+    if vendor in {"microsoft", "microsoft_corporation"} or "windows" in product:
+        return "windows-family"
+    if vendor in {"amazon", "amazon_linux"}:
+        return "amazon-family"
+    if vendor in {"alpine", "alpinelinux"}:
+        return "alpine-family"
+    if vendor in {"freebsd"}:
+        return "freebsd-family"
+    if vendor in {"openbsd"}:
+        return "openbsd-family"
+    return None
+
+
+def _evaluate_cpe_match(
+    match: dict,
+    product: str | None,
+    version: str | None,
+    matched_cpes: list[str],
+    contextual_cpes: list[str],
+    vendor_hint: str | None,
+    vendor_mismatches: list[str],
+) -> bool | None:
+    """Evaluate one CPE predicate using only evidence present in the banner."""
+    criteria = match.get("criteria") or match.get("cpe23Uri")
+    parsed = _cpe_vendor_product(criteria)
+    if parsed is None:
+        return None
+
+    accepted = PRODUCT_CPE.get(product, set())
+    is_target_product = (parsed[0], parsed[1]) in accepted
+
+    if is_target_product and match.get("vulnerable") is True:
+        if isinstance(criteria, str) and criteria not in matched_cpes:
+            matched_cpes.append(criteria)
+        if not version:
+            return None
+        return _version_in_cpe_range(version, match)
+
+    if match.get("vulnerable") is False:
+        if isinstance(criteria, str) and criteria not in contextual_cpes:
+            contextual_cpes.append(criteria)
+        banner_family = _banner_vendor_family(vendor_hint)
+        cpe_family = _cpe_vendor_family(parsed)
+        if banner_family and cpe_family and banner_family != cpe_family:
+            if isinstance(criteria, str) and criteria not in vendor_mismatches:
+                vendor_mismatches.append(criteria)
+            return False
+        return None
+
+    return None
+
+
+def _evaluate_cpe_node(
+    node: Any,
+    product: str | None,
+    version: str | None,
+    matched_cpes: list[str],
+    contextual_cpes: list[str],
+    negated_nodes: list[bool],
+    vendor_hint: str | None,
+    vendor_mismatches: list[str],
+) -> bool | None:
+    """Recursively evaluate NVD AND/OR nodes with three-valued logic."""
+    if isinstance(node, list):
+        return _tri_or([
+            _evaluate_cpe_node(
+                child, product, version, matched_cpes, contextual_cpes, negated_nodes,
+                vendor_hint, vendor_mismatches,
+            )
+            for child in node
+        ]) if node else None
+    if not isinstance(node, dict):
+        return None
+
+    predicates: list[bool | None] = []
+    cpe_matches = node.get("cpeMatch")
+    if isinstance(cpe_matches, list):
+        predicates.extend(
+            _evaluate_cpe_match(
+                match, product, version, matched_cpes, contextual_cpes,
+                vendor_hint, vendor_mismatches,
+            )
+            for match in cpe_matches if isinstance(match, dict)
+        )
+
+    for child_key in ("nodes", "children"):
+        children = node.get(child_key)
+        if isinstance(children, list):
+            predicates.extend(
+                _evaluate_cpe_node(
+                    child, product, version, matched_cpes, contextual_cpes, negated_nodes,
+                    vendor_hint, vendor_mismatches,
+                )
+                for child in children
+            )
+
+    if not predicates:
+        return None
+
+    operator = str(node.get("operator", "OR")).upper()
+    result = _tri_and(predicates) if operator == "AND" else _tri_or(predicates)
+    if node.get("negate") is True:
+        negated_nodes.append(True)
+        return None if result is None else not result
+    return result
+
+
 def assess_cve_applicability(cve: dict, banner_info: dict) -> dict:
-    """Assess NVD CPE applicability against the upstream version in a banner."""
+    """Assess NVD applicability without flattening AND/OR CPE semantics."""
     product = banner_info.get("product")
     version = banner_info.get("upstream_version")
-    accepted = PRODUCT_CPE.get(product, set())
-    outcomes: list[bool | None] = []
     matched_cpes: list[str] = []
+    contextual_cpes: list[str] = []
+    negated_nodes: list[bool] = []
+    vendor_mismatches: list[str] = []
+    vendor_hint = banner_info.get("vendor_hint")
     configurations = cve.get("configurations", [])
-    for match in _walk_cpe_matches(configurations):
-        if match.get("vulnerable") is False:
-            continue
-        criteria = match.get("criteria") or match.get("cpe23Uri")
-        parsed = _cpe_vendor_product(criteria)
-        if parsed is None or (parsed[0], parsed[1]) not in accepted:
-            continue
-        matched_cpes.append(criteria)
-        outcomes.append(_version_in_cpe_range(version or "", match))
-    conjunction_requires_context = _has_and_cpe_condition(configurations)
 
-    if not outcomes:
+    configuration_results: list[bool | None] = []
+    if isinstance(configurations, list):
+        for configuration in configurations:
+            configuration_results.append(
+                _evaluate_cpe_node(
+                    configuration, product, version, matched_cpes, contextual_cpes,
+                    negated_nodes, vendor_hint, vendor_mismatches,
+                )
+            )
+    elif isinstance(configurations, dict):
+        configuration_results.append(
+            _evaluate_cpe_node(
+                configurations, product, version, matched_cpes, contextual_cpes,
+                negated_nodes, vendor_hint, vendor_mismatches,
+            )
+        )
+
+    overall = _tri_or(configuration_results) if configuration_results else None
+    # Negated NVD predicates are retained as indeterminate for this product
+    # banner-only evaluator; avoid turning a negated match into a positive CVE.
+    if negated_nodes and overall is True:
+        overall = None
+
+    target_version_matches = any(
+        _version_in_cpe_range(version or "", match) is True
+        for match in _walk_cpe_matches(configurations)
+        if match.get("vulnerable") is True
+        and (
+            (_cpe_vendor_product(match.get("criteria") or match.get("cpe23Uri")) or (None, None, None))[:2]
+            in PRODUCT_CPE.get(product, set())
+        )
+    )
+
+    if not matched_cpes:
         status = "UNKNOWN"
-        rationale = "NVD did not provide a matching vulnerable CPE product/version range; no applicability claim is made."
-    elif any(outcome is True for outcome in outcomes):
-        if banner_info.get("vendor_hint") or conjunction_requires_context:
+        rationale = (
+            "NVD did not provide a matching vulnerable CPE for the detected SSH product. "
+            "No applicability conclusion can be made."
+        )
+    elif overall is True:
+        if banner_info.get("vendor_hint"):
             status = "POTENTIAL"
             rationale = (
-                "The upstream banner version falls inside an NVD affected range, but additional vendor or CPE configuration context is required. "
-                "Backported fixes, package revisions, and conjunctive platform conditions cannot be verified remotely from this banner."
+                "The SSH product/version predicate matches an NVD affected range, but vendor "
+                "package state or additional AND-context CPE predicates cannot be validated "
+                "from the remote banner. Distribution backported fixes and package revisions remain unknown."
             )
         else:
             status = "LIKELY_AFFECTED"
-            rationale = "The upstream banner version falls inside an NVD vulnerable CPE range; this is a likely match, not proof of exploitability."
-    elif all(outcome is False for outcome in outcomes):
+            rationale = (
+                "The upstream banner version satisfies an NVD vulnerable CPE configuration. "
+                "This is a likely applicability match, not proof of exploitability or installed package state."
+            )
+    elif overall is False:
         status = "LIKELY_NOT_AFFECTED"
-        rationale = "The upstream banner version falls outside the matching NVD vulnerable CPE ranges; vendor-specific packaging may still differ."
+        rationale = (
+            "All evaluable NVD configuration branches are false for the upstream banner version "
+            "or the advertised vendor hint conflicts with a required platform CPE. "
+            "The vendor hint is not authoritative package metadata."
+        )
+    elif target_version_matches:
+        status = "POTENTIAL"
+        rationale = (
+            "The target product/version range matches, but one or more required CPE context "
+            "predicates are unknown. The configuration cannot be confirmed without platform evidence."
+        )
     else:
         status = "UNKNOWN"
-        rationale = "NVD CPE version bounds could not be fully evaluated against the banner version."
+        rationale = (
+            "NVD CPE version bounds or one or more required configuration predicates could not "
+            "be evaluated from the available SSH banner."
+        )
 
     return {
         "applicability": status,
         "applicability_rationale": rationale,
         "matched_cpe": matched_cpes,
+        "contextual_cpe": contextual_cpes,
+        "vendor_context_mismatch_cpe": vendor_mismatches,
+        "configuration_result": (
+            "TRUE" if overall is True else "FALSE" if overall is False else "UNKNOWN"
+        ),
         "detected_product": product,
         "detected_upstream_version": version,
         "detected_vendor_hint": banner_info.get("vendor_hint"),
@@ -330,44 +538,68 @@ def _extract_nvd_item(entry: dict, banner_info: dict | None = None) -> dict | No
 
 
 def query_nvd(keyword: str = "OpenSSH", limit: int = 20, banner_info: dict | None = None) -> dict:
-    """Query NVD; when banner_info is supplied, return only product CPE matches."""
-    limit = min(max(int(limit), 1), 2000)
-    params = urllib.parse.urlencode({"keywordSearch": keyword, "resultsPerPage": limit})
+    """Query every NVD page for a keyword and optionally filter by product CPE.
+
+    ``limit`` is the page size (bounded by NVD's 2000-record API maximum),
+    not a total-result cap. All pages reported by NVD are processed.
+    """
+    page_size = min(max(int(limit), 1), 2000)
+    items: list[dict] = []
+    unmatched = 0
+    total_results: int | None = None
+    start_index = 0
+    error = None
+
     try:
-        data = _http_json(f"{NVD_URL}?{params}")
-        vulnerabilities = data.get("vulnerabilities", [])
-        if not isinstance(vulnerabilities, list):
-            raise ValueError("NVD returned an invalid vulnerabilities field")
-        items = []
-        unmatched = 0
-        for entry in vulnerabilities:
-            if not isinstance(entry, dict):
-                continue
-            item = _extract_nvd_item(entry, banner_info)
-            if item is None:
-                continue
-            if banner_info is not None:
-                if not item.get("matched_cpe"):
+        while total_results is None or start_index < total_results:
+            params = urllib.parse.urlencode({
+                "keywordSearch": keyword,
+                "resultsPerPage": page_size,
+                "startIndex": start_index,
+            })
+            data = _http_json(f"{NVD_URL}?{params}")
+            vulnerabilities = data.get("vulnerabilities", [])
+            if not isinstance(vulnerabilities, list):
+                raise ValueError("NVD returned an invalid vulnerabilities field")
+
+            reported_total = data.get("totalResults")
+            if isinstance(reported_total, int) and reported_total >= 0:
+                total_results = reported_total
+            elif total_results is None:
+                total_results = len(vulnerabilities)
+
+            for entry in vulnerabilities:
+                if not isinstance(entry, dict):
+                    continue
+                item = _extract_nvd_item(entry, banner_info)
+                if item is None:
+                    continue
+                if banner_info is not None and not item.get("matched_cpe"):
                     unmatched += 1
                     continue
-                # A matched product with indeterminate range remains visible
-                # as UNKNOWN, but generic keyword-only hits are never shown.
-            items.append(item)
-        counts = {state: sum(1 for item in items if item.get("applicability") == state)
-                  for state in sorted(APPLICABILITY_STATES)}
-        return {
-            "source": "NVD", "retrieved_at": _now(), "query": keyword,
-            "items": items, "matched_product_records": len(items),
-            "unmatched_keyword_candidates": unmatched,
-            "applicability_counts": counts, "error": None,
-        }
+                items.append(item)
+
+            if not vulnerabilities:
+                break
+            start_index += len(vulnerabilities)
+            if len(vulnerabilities) < page_size:
+                break
+
     except Exception as exc:
-        return {
-            "source": "NVD", "retrieved_at": _now(), "query": keyword,
-            "items": [], "matched_product_records": 0,
-            "unmatched_keyword_candidates": 0, "applicability_counts": {},
-            "error": str(exc),
-        }
+        error = str(exc)
+
+    counts = {
+        state: sum(1 for item in items if item.get("applicability") == state)
+        for state in sorted(APPLICABILITY_STATES)
+    }
+    return {
+        "source": "NVD", "retrieved_at": _now(), "query": keyword,
+        "items": items, "matched_product_records": len(items),
+        "unmatched_keyword_candidates": unmatched,
+        "applicability_counts": counts, "error": error,
+        "total_results_reported": total_results,
+        "results_processed": start_index,
+    }
 
 
 def query_osv(package: str, ecosystem: str, version: str) -> dict:

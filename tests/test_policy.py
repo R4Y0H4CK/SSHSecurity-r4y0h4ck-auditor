@@ -318,3 +318,61 @@ def test_evaluate_handles_non_dictionary_input():
     assert result["pqc"]["hybrid_only_advertised"] is False
     assert result["pqc"]["negotiation_verified"] is False
     assert result["military_grade"]["awarded"] is False
+
+
+def test_compression_is_evaluated_in_both_transport_directions():
+    result = evaluate({
+        "kex_algorithms": ["curve25519-sha256"],
+        "compression_algorithms_client_to_server": ["none", "zlib"],
+        "compression_algorithms_server_to_client": ["zlib@openssh.com"],
+    })
+    findings = [item for item in result["findings"] if item["type"] == "compression"]
+    assert {(item["algorithm"], item["direction"], item["classification"]) for item in findings} == {
+        ("none", "client_to_server", "SEGURO"),
+        ("zlib", "client_to_server", "INSEGURO"),
+        ("zlib@openssh.com", "server_to_client", "DÉBIL"),
+    }
+    assert result["posture"] == "WEAK_OR_INSECURE_ALGORITHMS_ADVERTISED"
+
+
+def test_terrapin_flags_chacha_without_server_strict_kex_marker():
+    result = evaluate({
+        "kex_algorithms": ["curve25519-sha256"],
+        "encryption_algorithms_client_to_server": ["chacha20-poly1305@openssh.com"],
+        "encryption_algorithms_server_to_client": ["aes256-gcm@openssh.com"],
+    })
+    assessment = result["terrapin"]
+    assert assessment["status"] == "POSSIBLE_EXPOSURE"
+    assert len(assessment["possible_exposure_combinations"]) == 1
+    assert assessment["negotiation_verified"] is False
+
+
+def test_terrapin_strict_kex_server_marker_is_reported_as_mitigation():
+    result = evaluate({
+        "kex_algorithms": [
+            "curve25519-sha256",
+            "kex-strict-s-v00@openssh.com",
+        ],
+        "encryption_algorithms_client_to_server": ["chacha20-poly1305@openssh.com"],
+        "encryption_algorithms_server_to_client": ["aes256-gcm@openssh.com"],
+    })
+    assert result["terrapin"]["status"] == "MITIGATION_ADVERTISED"
+    assert result["terrapin"]["server_strict_kex_advertised"] is True
+
+
+def test_ctr_etm_is_not_classified_as_cbc_etm_terrapin_case():
+    result = evaluate({
+        "kex_algorithms": ["curve25519-sha256"],
+        "encryption_algorithms_client_to_server": ["aes256-ctr"],
+        "mac_algorithms_client_to_server": ["hmac-sha2-512-etm@openssh.com"],
+    })
+    assert result["terrapin"]["status"] == "NO_PRONE_COMBINATION_DETECTED"
+    assert result["terrapin"]["reviewed_non_equivalent_combinations"]
+
+
+def test_rsa_dh_modulus_threshold_policy():
+    from sshsa.policy import classify_rsa_dh_modulus_bits
+    assert classify_rsa_dh_modulus_bits(1024)[0] == "INSEGURO"
+    assert classify_rsa_dh_modulus_bits(2048)[0] == "DÉBIL"
+    assert classify_rsa_dh_modulus_bits(3072)[0] == "SEGURO"
+    assert classify_rsa_dh_modulus_bits(4096)[0] == "RECOMENDADO"

@@ -10,7 +10,7 @@ from . import __version__
 from .banner import parse_ssh_banner
 from .sshprobe import probe_ssh, SSHProbeError
 from .handshake import verify_handshake, HandshakeError
-from .policy import evaluate
+from .policy import evaluate, classify_rsa_dh_modulus_bits
 from .cve import collect_cve_data
 from .report import render_console, write_reports, supports_color
 
@@ -90,6 +90,18 @@ def main() -> int:
                     "Handshake completed, but installed Paramiko did not expose the negotiated KEX name."
                 )
             evaluation["host_key"] = handshake.get("host_key")
+            observed_host_key = handshake.get("host_key") or {}
+            observed_algorithm = str(observed_host_key.get("algorithm") or "").lower()
+            if observed_algorithm.startswith("ssh-rsa") or observed_algorithm.startswith("rsa-"):
+                size_class, size_reason = classify_rsa_dh_modulus_bits(
+                    observed_host_key.get("bits")
+                )
+                observed_host_key["modulus_size_assessment"] = {
+                    "classification": size_class,
+                    "bits": observed_host_key.get("bits"),
+                    "reason": size_reason,
+                    "scope": "Observed RSA host public key; identity trust remains unvalidated.",
+                }
         except HandshakeError as exc:
             handshake_error = str(exc)
 
@@ -130,7 +142,10 @@ def main() -> int:
             "No Nmap, NSE, SSH authentication, command execution, brute force, or denial-of-service tests are used.",
             "The probe reads the SSH identification string and initial plaintext KEXINIT only.",
             "Negotiated algorithms are not verified because the base probe does not complete key exchange.",
-            "CVE applicability is estimated from the banner's upstream version and NVD CPE ranges; vendor backports and exact package revisions cannot be verified remotely.",
+            "CVE applicability is estimated from the banner's upstream version and recursive NVD CPE conditions; vendor backports and exact package revisions cannot be verified remotely.",
+            "Terrapin assessment is based on advertised KEXINIT cipher/MAC/strict-KEX capabilities; it does not prove negotiated exposure or exploitability.",
+            "Compression algorithms are assessed independently in both transport directions; an offered safe option does not neutralize other weak/insecure offers.",
+            "RSA/DH modulus-size thresholds are applied only where a raw modulus size is known; EC/EdDSA key lengths are not compared directly to RSA/DH bit thresholds.",
             "NVD CPE matches are not proof of vulnerability, exploitability, or absence of vendor patches.",
             "No military certification or formal compliance attestation is issued.",
         ] + (

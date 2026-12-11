@@ -250,10 +250,10 @@ CLASSICAL_KEX = {
         "pqc_resistance": "NOT_PQ_SAFE",
         "modulus_bits": 4096,
         "estimated_classical_security_bits": 152,
-        "classification": "SEGURO",
+        "classification": "RECOMENDADO",
         "policy_tier": "CLASSICAL_COMPATIBILITY",
         "lifecycle": "ACTIVE",
-        "reason": "4096-bit finite-field DH; classical security only.",
+        "reason": "4096-bit finite-field DH meets the project 4096-bit recommended threshold; classical security only.",
         "references": ("RFC 3526", "RFC 9142"),
     },
     "diffie-hellman-group17-sha512": {
@@ -262,10 +262,10 @@ CLASSICAL_KEX = {
         "pqc_resistance": "NOT_PQ_SAFE",
         "modulus_bits": 6144,
         "estimated_classical_security_bits": 176,
-        "classification": "SEGURO",
+        "classification": "RECOMENDADO",
         "policy_tier": "CLASSICAL_COMPATIBILITY",
         "lifecycle": "ACTIVE",
-        "reason": "6144-bit finite-field DH; classical security only.",
+        "reason": "6144-bit finite-field DH exceeds the project 4096-bit recommended threshold; classical security only.",
         "references": ("RFC 3526", "RFC 9142"),
     },
     "diffie-hellman-group18-sha512": {
@@ -274,10 +274,10 @@ CLASSICAL_KEX = {
         "pqc_resistance": "NOT_PQ_SAFE",
         "modulus_bits": 8192,
         "estimated_classical_security_bits": 192,
-        "classification": "SEGURO",
+        "classification": "RECOMENDADO",
         "policy_tier": "CLASSICAL_COMPATIBILITY",
         "lifecycle": "ACTIVE",
-        "reason": "8192-bit finite-field DH; classical security only.",
+        "reason": "8192-bit finite-field DH exceeds the project 4096-bit recommended threshold; classical security only.",
         "references": ("RFC 3526", "RFC 9142"),
     },
     "diffie-hellman-group-exchange-sha256": {
@@ -543,18 +543,21 @@ OTHER_ALGORITHMS = {
     },
     "compression": {
         "none": (
-            "RECOMENDADO",
-            "No compression; avoids compression-related information leakage.",
+            "SEGURO",
+            "No compression. Avoids compression-related information leakage; "
+            "classified as SEGURO rather than RECOMENDADO because it is a "
+            "transport setting, not an independent cryptographic strength claim.",
         ),
         "zlib@openssh.com": (
-            "SEGURO",
-            "Delayed compression after successful authentication; "
-            "review application and threat-model requirements.",
+            "DÉBIL",
+            "Delayed compression starts after successful authentication and is "
+            "safer than immediate zlib, but still enables compression and is "
+            "not the preferred hardened setting.",
         ),
         "zlib": (
-            "DÉBIL",
-            "Immediate compression can expose information through "
-            "compression side channels in some threat models.",
+            "INSEGURO",
+            "Immediate compression can expose information through compression "
+            "side channels and is not recommended for hardened SSH deployments.",
         ),
     },
 }

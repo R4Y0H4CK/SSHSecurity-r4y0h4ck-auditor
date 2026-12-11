@@ -10,6 +10,8 @@ import struct
 import time
 from typing import Any
 
+from . import __version__
+
 SSH_MSG_KEXINIT = 20
 MAX_PACKET = 1024 * 1024
 CLIENT_ALGORITHMS = {
@@ -198,7 +200,8 @@ def probe_ssh(host: str, port: int = 22, timeout: float = 5.0) -> dict[str, Any]
                 "algorithms": {}, "probe_note": "Server did not advertise SSH-2.0 or SSH-1.99",
                 "elapsed_seconds": round(time.monotonic() - started, 3),
             }
-        sock.sendall(b"SSH-2.0-SSH-Security-Auditor_0.1.0\r\n")
+        client_identification = f"SSH-2.0-SSH-Security-Auditor_{__version__}\r\n"
+        sock.sendall(client_identification.encode("ascii"))
         # Server may send KEXINIT immediately, or wait for client's KEXINIT.
         sock.sendall(_client_kexinit())
         payload = _read_packet(sock)

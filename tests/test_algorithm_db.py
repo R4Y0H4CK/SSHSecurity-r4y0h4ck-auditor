@@ -128,6 +128,7 @@ def test_additional_classical_kex_algorithms_are_known(name):
     assert record["type"] == "kex"
     assert record["pqc_resistance"] == "NOT_PQ_SAFE"
     assert record["classification"] in {
+        "RECOMENDADO",
         "SEGURO",
         "DÉBIL",
         "INSEGURO",
@@ -358,9 +359,9 @@ def test_all_known_mac_algorithms_have_explicit_classification():
 @pytest.mark.parametrize(
     ("name", "classification"),
     [
-        ("none", "RECOMENDADO"),
-        ("zlib@openssh.com", "SEGURO"),
-        ("zlib", "DÉBIL"),
+        ("none", "SEGURO"),
+        ("zlib@openssh.com", "DÉBIL"),
+        ("zlib", "INSEGURO"),
     ],
 )
 def test_compression_algorithms_are_registered(name, classification):
@@ -452,3 +453,10 @@ def test_informational_kex_is_not_listed_as_classical_or_hybrid():
     assert "ext-info-s" not in CLASSICAL_KEX
     assert "ext-info-s" not in HYBRID_PQC_KEX
     assert "ext-info-s" in KEX_INFORMATIONAL
+
+
+def test_dh_4096_bits_is_recommended_by_project_policy():
+    record = get_algorithm_record("kex", "diffie-hellman-group16-sha512")
+    assert record is not None
+    assert record["modulus_bits"] == 4096
+    assert record["classification"] == "RECOMENDADO"

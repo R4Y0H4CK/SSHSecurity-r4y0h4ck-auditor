@@ -99,12 +99,31 @@ def render_console(data: dict, color: bool = False) -> str:
         f"TARGET       : {data.get('target', 'Unknown')}:{data.get('port', 22)}",
         f"BANNER       : {data.get('banner') or 'Unavailable'}",
         f"POSTURE      : {_colorize(posture, CLASSIFICATION_COLORS.get(posture.upper()), color)}",
-        "", "CRYPTOGRAPHIC ALGORITHMS",
+        f"VERSION      : {data.get('version', 'Unknown')}",
+        f"GENERATED    : {data.get('generated_at', 'Unknown')}",
+        "", "CLASSIFICATION SUMMARY",
     ]
+    summary_counts = evaluation.get("counts") or {}
+    if not summary_counts:
+        for finding in evaluation.get("findings", []):
+            key = str(finding.get("classification", "REVISAR"))
+            summary_counts[key] = summary_counts.get(key, 0) + 1
+    for classification in ("RECOMENDADO", "SEGURO", "DÉBIL", "INSEGURO", "REVISAR"):
+        if summary_counts.get(classification):
+            lines.append(f"{classification:<14}: {summary_counts[classification]}")
+    lines += ["", "CRYPTOGRAPHIC ALGORITHMS"]
     for item in evaluation.get("findings", []):
         classification = str(item.get("classification", "UNKNOWN")).upper()
         label = _colorize(f"[{classification:<11}]", CLASSIFICATION_COLORS.get(classification), color)
-        lines.append(f"{label} {item.get('type', 'N/A'):<8} {item.get('algorithm', 'N/A')}")
+        lines.append(
+            f"{label} {item.get('type', 'N/A'):<11} "
+            f"{item.get('algorithm', 'N/A')}"
+            + (f" [{item['direction']}]" if item.get("direction") else "")
+        )
+        if item.get("reason"):
+            lines.append(f"    Rationale: {item['reason']}")
+        if item.get("references"):
+            lines.append(f"    References: {', '.join(item['references'])}")
 
     pqc = evaluation.get("pqc", {})
     prediction = data.get("negotiation_prediction") or {}
@@ -119,6 +138,20 @@ def render_console(data: dict, color: bool = False) -> str:
         f"PQ identity proven    : {pqc.get('fully_post_quantum_identity')}",
         f"Note                  : {pqc.get('note', '')}",
     ]
+    terrapin = evaluation.get("terrapin", {})
+    lines += [
+        "", "TERRAPIN ASSESSMENT",
+        f"Status                 : {terrapin.get('status', 'NOT EVALUATED')}",
+        f"Strict KEX server mark : {terrapin.get('server_strict_kex_advertised')}",
+        f"Possible combinations : {len(terrapin.get('possible_exposure_combinations', []))}",
+        f"Rationale              : {terrapin.get('rationale', '')}",
+        f"Limitation             : {terrapin.get('limitation', '')}",
+    ]
+    for combination in terrapin.get("possible_exposure_combinations", []):
+        lines.append(
+            f"    {combination.get('direction')}: {combination.get('cipher')} + "
+            f"{combination.get('mac')} — {combination.get('reason')}"
+        )
     handshake = data.get("handshake_verification")
     if handshake:
         host_key = handshake.get("host_key", {})
@@ -130,6 +163,12 @@ def render_console(data: dict, color: bool = False) -> str:
             f"Host-key fingerprint  : {host_key.get('fingerprint_sha256')}",
             f"Identity validated    : {handshake.get('server_identity_validated')}",
         ]
+        if host_key.get("modulus_size_assessment"):
+            size_assessment = host_key["modulus_size_assessment"]
+            lines.append(
+                f"RSA modulus assessment: {size_assessment.get('classification')} "
+                f"({size_assessment.get('bits')} bits) — {size_assessment.get('reason')}"
+            )
         for field, value in handshake.get("negotiated", {}).items():
             lines.append(f"{field:<32}: {value}")
     if data.get("handshake_error"):
@@ -141,6 +180,11 @@ def render_console(data: dict, color: bool = False) -> str:
     nvd = cve_data.get("nvd", {})
     nvd_items = nvd.get("items", [])
     lines.append(f"NVD product matches   : {nvd.get('matched_product_records', len(nvd_items))}")
+    if nvd.get("total_results_reported") is not None:
+        lines.append(
+            f"NVD candidates scanned: {nvd.get('results_processed', 0)} / "
+            f"{nvd.get('total_results_reported')}"
+        )
     counts = nvd.get("applicability_counts", {})
     if counts:
         for state in ("LIKELY_AFFECTED", "POTENTIAL", "UNKNOWN", "LIKELY_NOT_AFFECTED", "VENDOR_FIXED_UNCONFIRMED"):
@@ -192,7 +236,7 @@ def render_console(data: dict, color: bool = False) -> str:
                   f"Package                : {vendor.get('package')}",
                   f"Package version        : {vendor.get('package_version')}",
                   f"Advisory records       : {len(vendor_items)}"]
-        for item in vendor_items[:50]:
+        for item in vendor_items:
             description = item.get("summary") or item.get("details", "")
             line = _format_cve_line(item, description)
             lines.append(_colorize(line, CVSS_COLORS.get(_cvss_severity(item)), color))
@@ -261,43 +305,213 @@ def _reserve_report_paths(directory: Path, target: str, timestamp: datetime,
             raise
 
 
-def _render_html(data: dict) -> str:
-    plain_text = render_console(data, color=False)
-    cve_items = {}
-    cve_data = data.get("cve", {})
-    for item in cve_data.get("nvd", {}).get("items", []):
-        if item.get("id"):
-            cve_items[item["id"]] = item
-    vendor = cve_data.get("vendor_advisories") or {}
-    for item in vendor.get("items", []):
-        if item.get("id"):
-            cve_items[item["id"]] = item
-    rendered_lines = []
-    for line in plain_text.splitlines():
-        escaped = html.escape(line)
-        css_color = None
-        classification_match = re.match(r"^\[(RECOMENDADO|SEGURO|DÉBIL|DEBIL|INSEGURO)\s*\]", line, re.IGNORECASE)
-        if classification_match:
-            css_color = HTML_CLASSIFICATION_COLORS.get(classification_match.group(1).upper())
-        if line.startswith("POSTURE"):
-            posture = str(data.get("evaluation", {}).get("posture", "")).upper()
-            css_color = HTML_CLASSIFICATION_COLORS.get(posture)
-        match = re.search(r"\bCVE-\d{4}-\d+\b", line)
-        if match and match.group(0) in cve_items:
-            css_color = HTML_CVSS_COLORS.get(_cvss_severity(cve_items[match.group(0)]))
-        if css_color:
-            escaped = f"<span style='color:{css_color};font-weight:700'>{escaped}</span>"
-        rendered_lines.append(escaped)
-    body = "\n".join(rendered_lines)
+def _html_escape(value) -> str:
+    if value is None:
+        return "—"
+    if isinstance(value, (dict, list, tuple)):
+        value = json.dumps(value, ensure_ascii=False)
+    return html.escape(str(value))
+
+
+def _classification_badge(classification: str) -> str:
+    color = HTML_CLASSIFICATION_COLORS.get(str(classification).upper(), "#64748b")
     return (
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-        "<title>SSH Security Auditor</title><style>"
-        "body{font:15px system-ui;max-width:1100px;margin:3rem auto;padding:0 1rem;background:#f8fafc;color:#111827}"
-        "h1{font-size:1.7rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#111827;color:#e5e7eb;padding:1.5rem;border-radius:10px;line-height:1.6}"
-        "</style></head><body><h1>SSH Security Auditor</h1>"
-        f"<pre>{body}</pre></body></html>"
+        f"<span class='badge' style='color:{color};border-color:{color}'>"
+        f"{_html_escape(classification)}</span>"
     )
+
+
+def _render_html(data: dict) -> str:
+    """Render a structured, self-contained HTML audit report."""
+    evaluation = data.get("evaluation") or {}
+    findings = evaluation.get("findings") or []
+    counts = evaluation.get("counts") or {}
+    pqc = evaluation.get("pqc") or {}
+    terrapin = evaluation.get("terrapin") or {}
+    banner = data.get("banner_assessment") or {}
+    cve_data = data.get("cve") or {}
+    nvd = cve_data.get("nvd") or {}
+    nvd_items = nvd.get("items") or []
+    vendor = cve_data.get("vendor_advisories") or {}
+    vendor_items = vendor.get("items") or []
+
+    summary_cards = [
+        ("Posture", evaluation.get("posture", "NOT EVALUATED")),
+        ("Algorithms", len(findings)),
+        ("NVD matches", nvd.get("matched_product_records", len(nvd_items))),
+        ("Terrapin", terrapin.get("status", "NOT EVALUATED")),
+    ]
+    summary_html = "".join(
+        f"<article class='summary'><span>{_html_escape(label)}</span>"
+        f"<strong>{_html_escape(value)}</strong></article>"
+        for label, value in summary_cards
+    )
+    count_html = "".join(
+        f"<tr><th>{_html_escape(key)}</th><td>{_html_escape(value)}</td></tr>"
+        for key, value in counts.items() if value
+    ) or "<tr><td colspan='2'>No findings</td></tr>"
+
+    finding_rows = []
+    for item in findings:
+        refs = ", ".join(item.get("references") or [])
+        finding_rows.append(
+            "<tr>"
+            f"<td>{_html_escape(item.get('type'))}</td>"
+            f"<td>{_html_escape(item.get('algorithm'))}</td>"
+            f"<td>{_html_escape(item.get('direction') or '—')}</td>"
+            f"<td>{_classification_badge(item.get('classification', 'REVISAR'))}</td>"
+            f"<td>{_html_escape(item.get('reason'))}"
+            + (f"<small>References: {_html_escape(refs)}</small>" if refs else "")
+            + "</td></tr>"
+        )
+    if not finding_rows:
+        finding_rows.append("<tr><td colspan='5'>No algorithm findings</td></tr>")
+
+    cve_rows = []
+    for item in nvd_items:
+        status = str(item.get("applicability") or item.get("status") or "UNKNOWN").upper()
+        if status == "LIKELY_NOT_AFFECTED":
+            continue
+        severity = _cvss_severity(item)
+        severity_color = HTML_CVSS_COLORS.get(severity, "#64748b")
+        cve_rows.append(
+            "<tr>"
+            f"<td>{_html_escape(item.get('id'))}</td>"
+            f"<td><span style='color:{severity_color};font-weight:700'>"
+            f"{_html_escape(_cvss_label(item))}</span></td>"
+            f"<td>{_html_escape(status)}</td>"
+            f"<td>{_html_escape(item.get('description'))}"
+            f"<small>{_html_escape(item.get('applicability_rationale'))}</small>"
+            f"<small>{_html_escape(item.get('source_url'))}</small></td></tr>"
+        )
+    if not cve_rows:
+        cve_rows.append("<tr><td colspan='4'>No target-applicable NVD details to display</td></tr>")
+
+    vendor_rows = []
+    for item in vendor_items:
+        severity = _cvss_severity(item)
+        severity_color = HTML_CVSS_COLORS.get(severity, "#64748b")
+        vendor_rows.append(
+            "<tr>"
+            f"<td>{_html_escape(item.get('id'))}</td>"
+            f"<td><span style='color:{severity_color};font-weight:700'>"
+            f"{_html_escape(_cvss_label(item))}</span></td>"
+            f"<td>{_html_escape(item.get('summary') or item.get('details'))}</td></tr>"
+        )
+    if not vendor_rows:
+        vendor_rows.append("<tr><td colspan='3'>No exact-package advisories supplied</td></tr>")
+
+    terrapin_rows = []
+    for item in terrapin.get("possible_exposure_combinations", []):
+        terrapin_rows.append(
+            f"<li><strong>{_html_escape(item.get('direction'))}</strong>: "
+            f"{_html_escape(item.get('cipher'))} + {_html_escape(item.get('mac'))}. "
+            f"{_html_escape(item.get('reason'))}</li>"
+        )
+    terrapin_detail = "".join(terrapin_rows) or "<li>No Terrapin-relevant cipher combination identified.</li>"
+
+    handshake = data.get("handshake_verification") or {}
+    host_key = handshake.get("host_key") or {}
+    handshake_fields = [
+        ("Completed", handshake.get("completed")),
+        ("Host-key algorithm", host_key.get("algorithm")),
+        ("Host-key bits", host_key.get("bits")),
+        ("SHA-256 fingerprint", host_key.get("fingerprint_sha256")),
+        ("Identity validation", host_key.get("validation")),
+        ("RSA modulus assessment", host_key.get("modulus_size_assessment")),
+    ]
+    for key, value in (handshake.get("negotiated") or {}).items():
+        handshake_fields.append((f"Negotiated {key}", value))
+    handshake_html = (
+        "<dl class='details'>"
+        + "".join(
+            f"<dt>{_html_escape(key)}</dt><dd>{_html_escape(value)}</dd>"
+            for key, value in handshake_fields
+        )
+        + "</dl>"
+        if handshake else "<p>Optional handshake was not completed or was not requested.</p>"
+    )
+    if data.get("handshake_error"):
+        handshake_html += f"<p class='note'>Handshake error: {_html_escape(data.get('handshake_error'))}</p>"
+
+    prediction = data.get("negotiation_prediction") or {}
+    prediction_rows = "".join(
+        f"<tr><th>{_html_escape(field)}</th><td>{_html_escape(value or 'NO COMMON ALGORITHM')}</td></tr>"
+        for field, value in (prediction.get("selections") or {}).items()
+    ) or "<tr><td colspan='2'>No prediction data</td></tr>"
+
+    limitations = data.get("scope_limitations") or []
+    limitations_html = "".join(f"<li>{_html_escape(item)}</li>" for item in limitations)
+    banner_rows = "".join(
+        f"<tr><th>{_html_escape(label)}</th><td>{_html_escape(value)}</td></tr>"
+        for label, value in (
+            ("Software token", banner.get("software")),
+            ("Product", banner.get("product")),
+            ("Upstream version", banner.get("upstream_version")),
+            ("Vendor hint", banner.get("vendor_hint")),
+            ("OS family hint", banner.get("os_family_hint")),
+            ("Installed package version", banner.get("package_version") or "NOT VERIFIED"),
+            ("Banner confidence", banner.get("confidence")),
+        )
+    )
+
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SSH Security Auditor — {_html_escape(data.get('target'))}</title>
+<style>
+:root{{--bg:#f1f5f9;--panel:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0}}
+*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}}
+main{{max-width:1280px;margin:32px auto;padding:0 20px}}header{{background:#0f172a;color:#fff;padding:28px;border-radius:14px}}
+h1{{margin:0 0 8px;font-size:28px}}header p{{margin:4px 0;color:#cbd5e1;overflow-wrap:anywhere}}
+h2{{font-size:20px;margin:0 0 16px}}section{{background:var(--panel);padding:22px;margin:18px 0;border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px #0f172a0a}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:18px 0}}
+.summary{{background:var(--panel);border:1px solid var(--line);padding:16px;border-radius:12px;min-width:0}}
+.summary span{{display:block;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}}
+.summary strong{{display:block;margin-top:6px;overflow-wrap:anywhere}}
+table{{width:100%;border-collapse:collapse}}th,td{{padding:11px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}}
+th{{background:#f8fafc;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#475569}}
+td small{{display:block;color:var(--muted);margin-top:6px}}.badge{{display:inline-block;border:1px solid;border-radius:999px;padding:2px 8px;font-size:12px;font-weight:700;white-space:nowrap}}
+.note{{color:var(--muted)}}.details{{display:grid;grid-template-columns:minmax(160px,220px) 1fr;gap:8px}}.details dt{{font-weight:700}}.details dd{{margin:0;overflow-wrap:anywhere}}
+li{{margin:7px 0}}footer{{color:var(--muted);font-size:12px;padding:8px 0 32px}}
+@media(max-width:700px){{main{{padding:0 10px}}section{{padding:14px;overflow-x:auto}}table{{min-width:720px}}header{{padding:20px}}}}
+</style></head><body><main>
+<header><h1>SSH Security Auditor</h1>
+<p><strong>Target:</strong> {_html_escape(data.get('target'))}:{_html_escape(data.get('port', 22))}</p>
+<p><strong>Banner:</strong> {_html_escape(data.get('banner'))}</p>
+<p><strong>Generated:</strong> {_html_escape(data.get('generated_at'))} · <strong>Version:</strong> {_html_escape(data.get('version'))}</p>
+</header><div class="grid">{summary_html}</div>
+<section><h2>Algorithm classification summary</h2><table><thead><tr><th>Classification</th><th>Count</th></tr></thead><tbody>{count_html}</tbody></table></section>
+<section><h2>Cryptographic algorithms by direction</h2>
+<table><thead><tr><th>Type</th><th>Algorithm</th><th>Direction</th><th>Classification</th><th>Rationale / references</th></tr></thead><tbody>{''.join(finding_rows)}</tbody></table></section>
+<section><h2>Negotiation prediction (not proof)</h2>
+<p>{_html_escape(prediction.get('note'))}</p>
+<table><tbody>{prediction_rows}</tbody></table></section>
+<section><h2>Terrapin assessment</h2><p><strong>Status:</strong> {_html_escape(terrapin.get('status'))}</p>
+<p>{_html_escape(terrapin.get('rationale'))}</p><ul>{terrapin_detail}</ul>
+<p class="note">{_html_escape(terrapin.get('limitation'))}</p></section>
+<section><h2>Post-quantum assessment</h2><table><tbody>
+<tr><th>Hybrid KEX advertised</th><td>{_html_escape(pqc.get('hybrid_kex_advertised'))}</td></tr>
+<tr><th>Hybrid KEX algorithms</th><td>{_html_escape(pqc.get('hybrid_kex_algorithms'))}</td></tr>
+<tr><th>Negotiation verified</th><td>{_html_escape(pqc.get('negotiation_verified'))}</td></tr>
+<tr><th>Negotiated hybrid KEX</th><td>{_html_escape(pqc.get('hybrid_kex_negotiated'))}</td></tr>
+<tr><th>Classical host signatures</th><td>{_html_escape(pqc.get('classical_host_key_algorithms'))}</td></tr>
+<tr><th>Post-quantum identity established</th><td>{_html_escape(pqc.get('fully_post_quantum_identity'))}</td></tr>
+</tbody></table><p class="note">{_html_escape(pqc.get('note'))}</p></section>
+<section><h2>SSH banner and product assessment</h2><table><tbody>{banner_rows}</tbody></table></section>
+<section><h2>Completed unauthenticated handshake</h2>{handshake_html}</section>
+<section><h2>NVD CVE applicability</h2><p><strong>Matched product records:</strong> {_html_escape(nvd.get('matched_product_records', len(nvd_items)))}</p>
+<p><strong>Applicability counts:</strong> {_html_escape(nvd.get('applicability_counts') or {})}</p>
+<p class="note"><strong>Provider error:</strong> {_html_escape(nvd.get('error'))}</p>
+<table><thead><tr><th>CVE</th><th>CVSS</th><th>Applicability</th><th>Description / rationale / source</th></tr></thead><tbody>{''.join(cve_rows)}</tbody></table>
+<p class="note">{_html_escape(cve_data.get('important_limitation'))}</p></section>
+<section><h2>Exact-package OSV advisories</h2><p><strong>Package:</strong> {_html_escape(vendor.get('package'))} · <strong>Version:</strong> {_html_escape(vendor.get('package_version'))}</p>
+<table><thead><tr><th>Advisory</th><th>CVSS</th><th>Summary / details</th></tr></thead><tbody>{''.join(vendor_rows)}</tbody></table>
+<p class="note"><strong>OSV provider error:</strong> {_html_escape(vendor.get('error'))}</p></section>
+<section><h2>Scope limitations</h2><ul>{limitations_html}</ul>
+<p><strong>Military-grade claim:</strong> NOT CERTIFIED. This tool does not issue military certification.</p></section>
+<footer>Security assessment output is evidence-based and does not constitute proof of exploitability, certification, or compliance.</footer>
+</main></body></html>"""
 
 
 def write_reports(data: dict, output: str, formats: list[str]) -> list[str]:

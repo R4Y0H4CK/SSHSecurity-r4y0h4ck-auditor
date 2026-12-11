@@ -1,39 +1,39 @@
-# Security review — 0.2.0
+# Security review — 0.3.0
 
-Review date: 2026-12-07  
-Scope: source-level review of repository code and automated tests in this environment. No live SSH integration test, independent third-party audit, fuzzing campaign, or external penetration test was performed.
+Review date: 2026-12-10
+Baseline: GitHub `main`, commit `8e9953e67bd377e16e168b52a4a72e279b646caf962629d3aa31689c5b469faa` supplied in the project archive.
+Scope: source-level review and implementation changes for release 0.3.0.
 
-## Verification performed
+## Verification performed for 0.3.0
 
-- `python -m compileall -q sshsa tests` — passed.
-- `PYTHONPATH=. python -m pytest -q` — 10 tests passed, including a loopback TCP test of the SSH banner/KEXINIT exchange and a mocked test of PQC preference ordering in the optional handshake.
-- `python -m sshsa.cli --help` — passed.
-- Manual review of SSH packet framing, KEXINIT parser bounds, target validation, output escaping, HTTP response size limits, and absence of shell/subprocess execution.
-- `pip wheel . --no-build-isolation --no-deps` — wheel build passed using the locally installed setuptools.
-- Optional Paramiko handshake path was not integration-tested because Paramiko is not installed and package installation was unavailable in this environment. The missing-dependency path and PQC preference ordering are covered by unit tests; the latter uses a mock and is not a live Paramiko interoperability test.
+- Python source files were parsed with the Python AST parser to detect syntax errors.
+- No unit tests, integration tests, live SSH scans, package builds, or network vulnerability queries were executed for this release, as requested by the operator.
+- No Git commit, tag, or push was performed.
+- The previous 0.2.0 verification record is not evidence that the 0.3.0 changes pass tests.
 
-## Findings and limitations
+## 0.3.0 implementation changes reviewed
 
-1. **Initial KEXINIT is not a completed key exchange.** The base probe enumerates server-advertised lists. The new algorithm intersection is a prediction using the auditor's client preference order; it is not proof that a real transport negotiated those algorithms.
-2. **Optional handshake requires Paramiko.** `--verify-handshake` attempts a real unauthenticated SSH transport handshake. Compatibility and PQC support depend on Paramiko and its cryptographic backend. A failed handshake is not proof of a server vulnerability.
-3. **Host-key fingerprint is observed, not trusted.** The optional path collects the server host key and SHA-256 fingerprint but does not validate it against a `known_hosts` trust database or an independently trusted fingerprint. Operators must verify it through a trusted channel.
-4. **Negotiated KEX introspection may vary by Paramiko version.** If the installed version does not expose the KEX engine name, the report leaves it unknown rather than inferring it. Cipher/MAC/compression metadata are read from Paramiko transport attributes.
-5. **PQC status is limited.** Hybrid KEX advertisement and, where available, actual KEX selection are reported. Classical host-key signatures remain non-PQC. This tool does not establish end-to-end post-quantum identity or client authentication.
-6. **CVE applicability is not established from the banner.** NVD keyword matches are candidate references. OSV results apply to the exact package ecosystem/name/version supplied by the operator. Remote Debian/Ubuntu backports cannot reliably be determined from the SSH banner.
-7. **Vendor-feed coverage remains incomplete.** Direct ingestion/normalization of Debian Security Tracker, Ubuntu USN/OVAL, and Red Hat CSAF/errata feeds is not implemented. Current package advisory enrichment uses OSV for supplied Debian/Ubuntu package coordinates.
-8. **Cryptographic policy is a baseline.** The policy needs expert review, versioning, and tests against current vendor guidance before use as a compliance gate. Unknown algorithms are reported as `REVISAR`.
-9. **No military certification.** The program never awards a military-grade certification. Its `military_grade.awarded` value is always false.
-10. **No live integration test in this environment.** The implementation has not yet been exercised against a matrix of OpenSSH versions, vendor builds, SSH appliances, or PQC-capable servers.
+1. Compression is classified independently for both SSH transport directions. `none` is `SEGURO`, delayed `zlib@openssh.com` is `DÉBIL`, and immediate `zlib` is `INSEGURO`.
+2. Terrapin assessment correlates advertised ciphers and MACs by direction, recognizes ChaCha20-Poly1305 and CBC + EtM as relevant constructions, treats CTR + EtM separately, and records the server strict-KEX marker as a mitigation signal. KEXINIT evidence does not prove negotiated exposure or exploitability.
+3. NVD CPE configurations are evaluated recursively with AND/OR semantics and three-valued outcomes. Non-vulnerable CPE entries remain contextual platform predicates. Wildcard CPE versions without explicit bounds and the `-` version marker remain indeterminate.
+4. NVD retrieval processes result pages using `startIndex` and `totalResults`; report generation no longer truncates OSV advisory details at 50 items.
+5. HTML output is a structured report with algorithm direction, classification, rationale, references, Terrapin, PQC, negotiation prediction, banner, handshake, CVE, OSV, and limitations sections.
+6. OpenSSH for Windows banners are recognized as OpenSSH with a Windows vendor hint. The installed Windows package version is not inferred from the banner.
+7. RSA/DH raw modulus policy thresholds are 1024-bit `INSEGURO`, 2048-bit `DÉBIL`, 3072-bit `SEGURO`, and 4096-bit `RECOMENDADO`. These raw-bit thresholds are not applied to EC/EdDSA key lengths.
+8. The SSH client identification and HTTP User-Agent use the package version `0.3.0`.
 
-## Risk-reduction properties
+## Security boundaries and limitations
 
-- No credentials or authentication attempts.
-- No remote command execution, brute force, DoS, Nmap, NSE, Lua or subprocess execution.
-- Bounded identification-line length, SSH packet size, socket timeout and vulnerability-provider response size.
-- Target passed to `socket.create_connection`; no shell interpolation.
-- NVD/OSV response content is parsed as data, never executed.
-- HTML report content is escaped before insertion into the document.
+- The base probe reads the SSH identification string and initial plaintext KEXINIT. It does not complete key exchange or authenticate.
+- Algorithm lists represent server-advertised capabilities, not algorithms necessarily negotiated by every client.
+- Terrapin classification is a screening assessment of advertised protocol combinations. Strict-KEX advertisement is not proof of enforcement on a specific session.
+- The optional Paramiko handshake does not authenticate the server against `known_hosts`; its host-key fingerprint is observed, not trusted.
+- Hybrid PQC KEX does not make classical host-key signatures post-quantum. The tool does not establish end-to-end post-quantum identity.
+- NVD CPE results are applicability estimates. A remote banner cannot establish distribution release, exact package revision, build options, installed patches, PAM/OPIE state, or exploitability.
+- Vendor advisory ingestion remains incomplete. OSV enrichment is performed only when the operator supplies exact package name, ecosystem, and installed package version.
+- CVSS severity describes a CVE's severity; it does not prove that the audited host is affected.
+- Unknown algorithms remain `REVISAR`. The tool does not issue military certification or formal compliance attestation.
 
-## Release recommendation
+## Release status
 
-Suitable as an experimental community preview for controlled, authorized testing. Before a stable 1.0 release, complete live interoperability tests against a server matrix, validate Paramiko metadata extraction across supported versions, implement trusted host-key verification/pinning, add direct vendor advisory ingestion, add fuzzing/property tests for SSH packet parsing, and obtain an independent security review. Do not describe this version as a comprehensive vulnerability scanner, military-grade certification, or formal PQC compliance assessment.
+The 0.3.0 source changes are prepared, but this document does not certify test success. Before relying on the release operationally, run the repository test suite and perform controlled interoperability checks against a matrix of OpenSSH versions, vendor packages, appliances, and PQC-capable servers. A separate review should validate NVD CPE edge cases and Terrapin assessment behavior against authoritative protocol references.

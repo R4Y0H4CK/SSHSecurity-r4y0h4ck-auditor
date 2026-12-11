@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 — 2026-12-10
+
+- Added independent, direction-specific assessment of SSH compression offers: `none` is SEGURO, delayed `zlib@openssh.com` is DÉBIL, and immediate `zlib` is INSEGURO.
+- Added a Terrapin assessment based on ChaCha20-Poly1305, CBC + EtM combinations, and the server strict-KEX extension marker. Results explicitly distinguish advertised mitigation from possible exposure and do not claim negotiated vulnerability from KEXINIT.
+- Replaced plain-text HTML output with a structured report containing algorithm classifications, direction, rationale, references, Terrapin, PQC, banner, handshake, NVD and OSV sections.
+- Added recursive NVD CPE AND/OR evaluation with three-valued logic; non-vulnerable CPE entries are contextual predicates, and unbounded wildcard CPE versions remain UNKNOWN.
+- Added NVD result pagination so the configured page size is not treated as a total CVE cap; removed the 50-item OSV report truncation.
+- Added OpenSSH for Windows banner recognition without inferring an installed package version.
+- Applied project RSA/DH modulus thresholds: 1024-bit INSEGURO, 2048-bit DÉBIL, 3072-bit SEGURO, and 4096-bit RECOMENDADO. EC/EdDSA raw key lengths are not compared using these thresholds.
+- Updated the SSH client identification string and vulnerability-provider User-Agent to use the package version.
+- Preserved timestamped report naming, collision protection, JSON data, CLI options, and existing public function signatures.
+
 ## 0.2.0 — 2026-12-07
 
 - Added RFC 4253 client-preference negotiation prediction from the server and auditor KEXINIT lists; explicitly marked as prediction, not handshake proof.

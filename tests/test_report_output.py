@@ -136,3 +136,32 @@ def test_likely_not_affected_is_excluded_from_html_details(tmp_path):
 
     assert "LIKELY_NOT_AFFECTED" in output
     assert "CVE-2026-20001" not in output
+
+
+def test_html_is_structured_and_includes_algorithm_rationale(tmp_path):
+    from sshsa.report import _render_html
+    data = sample_data()
+    data["evaluation"]["findings"][0]["reason"] = "Hybrid KEX rationale"
+    output = _render_html(data)
+    assert "<table>" in output
+    assert "<pre>" not in output
+    assert "Hybrid KEX rationale" in output
+    assert "Terrapin assessment" in output
+
+
+def test_console_and_html_do_not_truncate_osv_advisories():
+    from sshsa.report import _render_html
+    data = sample_data()
+    data["cve"]["vendor_advisories"] = {
+        "source": "OSV/Debian",
+        "package": "openssh-server",
+        "package_version": "1:9.2p1-1",
+        "items": [
+            {"id": f"DEBIAN-CVE-2026-{i:05d}", "summary": f"Advisory {i}"}
+            for i in range(1, 61)
+        ],
+    }
+    console = render_console(data)
+    html = _render_html(data)
+    assert "DEBIAN-CVE-2026-00060" in console
+    assert "DEBIAN-CVE-2026-00060" in html

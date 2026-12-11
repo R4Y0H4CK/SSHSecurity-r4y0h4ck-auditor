@@ -4,37 +4,45 @@ Independent Python 3 SSH security auditor. It analyzes SSH cryptographic algorit
 
 > **Status:** Professional SSH scanner
 
+## Version 0.3.0
+
 ## Capabilities
 
 - Reads the SSH identification banner and initial plaintext `SSH_MSG_KEXINIT` without Nmap, NSE, Lua, or external SSH scanning binaries.
 - Enumerates KEX, server host-key algorithm names, encryption, MAC, compression, and language lists.
-- Applies the local policy classifications `RECOMENDADO`, `SEGURO`, `DÉBIL`, `INSEGURO`, and `REVISAR`.
+- Applies the local policy classifications `RECOMENDADO`, `SEGURO`, `DÉBIL`, `INSEGURO`, and `REVISAR`, including both directions of SSH compression.
+- Assesses Terrapin-relevant advertised combinations (ChaCha20-Poly1305 and CBC + EtM) and the server strict-KEX marker without claiming negotiated exposure from KEXINIT alone.
+- Produces a structured HTML report with per-algorithm rationale, directions, classification counts, Terrapin, PQC, CVE applicability, and scope limitations.
 - Identifies supported hybrid PQC KEX names, including ML-KEM-768/X25519 and SNTRUP761/X25519.
 - Predicts RFC 4253 algorithm selection using the auditor's client preference order. A prediction is not proof of a completed key exchange.
 - Optionally completes an unauthenticated transport handshake with Paramiko to observe negotiated algorithms, server host key size, and SHA-256 fingerprint.
-- Parses supported SSH software banners (OpenSSH, Dropbear, and libssh) and compares upstream versions against NVD CPE affected-version ranges.
+- Parses supported SSH software banners (OpenSSH, OpenSSH for Windows, Dropbear, and libssh) and compares upstream versions against recursive NVD CPE affected-version configurations.
 - Optionally queries OSV when the operator supplies the exact package name, ecosystem, and installed package version.
 - Writes JSON and HTML reports.
 
 ## CVE applicability model
 
-NVD keyword search is used only to retrieve candidate records. A candidate is included in the target-specific results only when its NVD CPE data identifies the detected product and provides a product CPE match. Its upstream version is then evaluated against the available exact CPE version or version bounds.
+NVD keyword search is used only to retrieve candidate records. The auditor processes all NVD result pages returned for the search, then includes target-specific records only when NVD CPE data identifies the detected product. Nested CPE `AND`/`OR` conditions are evaluated recursively using three-valued logic (true/false/unknown); non-vulnerable CPE entries are treated as contextual platform predicates, not vulnerable products. Missing OS/platform evidence remains unknown or potential rather than being assumed true.
 
 Possible states:
 
 - `LIKELY_AFFECTED`: the upstream banner version falls inside a matching NVD affected range and no vendor hint was identified.
 - `POTENTIAL`: the upstream version falls inside an affected range, but the banner also contains a vendor/distribution hint. Vendor backports and package revisions cannot be verified remotely.
 - `LIKELY_NOT_AFFECTED`: the upstream version falls outside the matching NVD affected range. Vendor packaging may still differ.
-- `UNKNOWN`: NVD does not provide a matching product CPE or its version bounds cannot be evaluated.
+- `UNKNOWN`: NVD does not provide a matching vulnerable product CPE, or version/configuration predicates cannot be evaluated.
+- A wildcard CPE version (`*`) without explicit version bounds and a not-applicable marker (`-`) are not treated as an unrestricted affected range.
 - `VENDOR_FIXED_UNCONFIRMED`: reserved for future vendor-advisory evidence; it is not inferred from a generic banner.
 
-The parser never treats a banner comment such as `Debian-4` as an exact Debian package version. It does not infer a derivative distribution simply because a banner contains a generic Debian identifier.. The banner can suggest a vendor family, but it cannot prove the exact distribution release, package revision, build options, or whether a security backport is installed.
+The parser never treats a banner comment such as `Debian-4` as an exact Debian package version. It does not infer a derivative distribution simply because a banner contains a generic Debian identifier. The banner can suggest a vendor family, but it cannot prove the exact distribution release, package revision, build options, or whether a security backport is installed.
 
 CVSS severity describes the severity of a CVE; it does not prove that the audited host is affected or exploitable. Algorithm weaknesses are evaluated separately and do not automatically imply a CVE.
 
 ## Important limitations
 
 - Initial KEXINIT enumeration is unauthenticated and does not complete key exchange.
+- Terrapin results are capability-based indicators: advertised cipher/MAC combinations and strict-KEX extension markers do not prove the negotiated algorithms or exploitability.
+- Compression is assessed independently for client-to-server and server-to-client; offering `none` does not neutralize an additional weak or insecure compression option.
+- RSA/DH raw modulus thresholds are 1024-bit insecure, 2048-bit weak, 3072-bit secure, and 4096-bit recommended. These raw-bit thresholds are not applied to EC/EdDSA key lengths.
 - Negotiation prediction is based on the auditor's configured client offer; use `--verify-handshake` to attempt a completed unauthenticated handshake.
 - A host-key fingerprint is observed, not trusted. It is not validated against `known_hosts` or an independently trusted fingerprint.
 - Host-key size and actual negotiated algorithms are available only when the optional handshake completes and the installed Paramiko version exposes the metadata.
