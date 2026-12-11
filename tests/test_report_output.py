@@ -1,4 +1,6 @@
+
 import json
+
 from sshsa.report import render_console, write_reports, _cvss_severity
 
 
@@ -90,6 +92,7 @@ def test_report_renders_banner_version_and_applicability(tmp_path):
     assert "[POTENTIAL]" in output
     assert "Vendor backport status unknown." in output
 
+
 def test_likely_not_affected_is_excluded_from_console_details():
     data = sample_data()
     data["cve"]["nvd"]["items"] = [
@@ -165,3 +168,84 @@ def test_console_and_html_do_not_truncate_osv_advisories():
     html = _render_html(data)
     assert "DEBIAN-CVE-2026-00060" in console
     assert "DEBIAN-CVE-2026-00060" in html
+
+
+def test_console_shows_all_classification_counts_including_zero():
+    data = sample_data()
+    data["evaluation"]["counts"] = {
+        "RECOMMENDED": 4,
+        "SECURE": 8,
+        "WEAK": 7,
+        "INSECURE": 28,
+    }
+
+    output = render_console(data)
+
+    assert "RECOMMENDED   : 4" in output
+    assert "SECURE        : 8" in output
+    assert "WEAK          : 7" in output
+    assert "INSECURE      : 28" in output
+    assert "REVIEW        : 0" in output
+
+
+def test_console_shows_all_cve_applicability_states_including_zero():
+    data = sample_data()
+    data["cve"]["nvd"]["applicability_counts"] = {
+        "POTENTIAL": 20,
+        "UNKNOWN": 50,
+        "LIKELY_NOT_AFFECTED": 71,
+    }
+
+    output = render_console(data)
+
+    assert "LIKELY_AFFECTED" in output
+    assert f"{'LIKELY_AFFECTED':<25}: 0" in output
+    assert f"{'POTENTIAL':<25}: 20" in output
+    assert f"{'UNKNOWN':<25}: 50" in output
+    assert f"{'LIKELY_NOT_AFFECTED':<25}: 71" in output
+    assert f"{'VENDOR_FIXED_UNCONFIRMED':<25}: 0" in output
+
+
+def test_html_shows_all_classification_counts_including_zero():
+    from sshsa.report import _render_html
+
+    data = sample_data()
+    data["evaluation"]["counts"] = {
+        "RECOMMENDED": 4,
+        "SECURE": 8,
+        "WEAK": 7,
+        "INSECURE": 28,
+    }
+
+    output = _render_html(data)
+
+    for classification, count in (
+        ("RECOMMENDED", 4),
+        ("SECURE", 8),
+        ("WEAK", 7),
+        ("INSECURE", 28),
+        ("REVIEW", 0),
+    ):
+        assert f"<th>{classification}</th><td>{count}</td>" in output
+
+
+def test_html_shows_all_cve_applicability_states_including_zero():
+    from sshsa.report import _render_html
+
+    data = sample_data()
+    data["cve"]["nvd"]["applicability_counts"] = {
+        "POTENTIAL": 20,
+        "UNKNOWN": 50,
+        "LIKELY_NOT_AFFECTED": 71,
+    }
+
+    output = _render_html(data)
+
+    for state, count in (
+        ("LIKELY_AFFECTED", 0),
+        ("POTENTIAL", 20),
+        ("UNKNOWN", 50),
+        ("LIKELY_NOT_AFFECTED", 71),
+        ("VENDOR_FIXED_UNCONFIRMED", 0),
+    ):
+        assert f"<th>{state}</th><td>{count}</td>" in output

@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import html
@@ -7,6 +8,22 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
+
+CLASSIFICATION_ORDER = (
+    "RECOMMENDED",
+    "SECURE",
+    "WEAK",
+    "INSECURE",
+    "REVIEW",
+)
+
+CVE_APPLICABILITY_ORDER = (
+    "LIKELY_AFFECTED",
+    "POTENTIAL",
+    "UNKNOWN",
+    "LIKELY_NOT_AFFECTED",
+    "VENDOR_FIXED_UNCONFIRMED",
+)
 
 CLASSIFICATION_COLORS = {
     "RECOMMENDED": "\033[32m", "SECURE": "\033[92m",
@@ -36,6 +53,37 @@ def supports_color() -> bool:
 
 def _colorize(text: str, color: str | None, enabled: bool) -> str:
     return f"{color}{text}{RESET}" if enabled and color else text
+
+
+def _classification_counts(evaluation: dict) -> dict:
+    """Return classification counts, including categories with zero findings."""
+    supplied_counts = evaluation.get("counts")
+
+    if supplied_counts:
+        counts = dict(supplied_counts)
+    else:
+        counts = {}
+        for finding in evaluation.get("findings", []):
+            key = str(finding.get("classification", "REVIEW")).upper()
+            counts[key] = counts.get(key, 0) + 1
+
+    return {
+        classification: counts.get(classification, 0)
+        for classification in CLASSIFICATION_ORDER
+    }
+
+
+def _applicability_counts(nvd: dict) -> dict:
+    """Return NVD applicability counts with all known states represented."""
+    supplied_counts = nvd.get("applicability_counts")
+
+    if supplied_counts is None:
+        return {}
+
+    return {
+        state: supplied_counts.get(state, 0)
+        for state in CVE_APPLICABILITY_ORDER
+    }
 
 
 def _cvss_severity(item: dict) -> str | None:
@@ -103,14 +151,11 @@ def render_console(data: dict, color: bool = False) -> str:
         f"GENERATED    : {data.get('generated_at', 'Unknown')}",
         "", "CLASSIFICATION SUMMARY",
     ]
-    summary_counts = evaluation.get("counts") or {}
-    if not summary_counts:
-        for finding in evaluation.get("findings", []):
-            key = str(finding.get("classification", "REVIEW"))
-            summary_counts[key] = summary_counts.get(key, 0) + 1
-    for classification in ("RECOMMENDED", "SECURE", "WEAK", "INSECURE", "REVIEW"):
-        if summary_counts.get(classification):
-            lines.append(f"{classification:<14}: {summary_counts[classification]}")
+
+    summary_counts = _classification_counts(evaluation)
+    for classification in CLASSIFICATION_ORDER:
+        lines.append(f"{classification:<14}: {summary_counts[classification]}")
+
     lines += ["", "CRYPTOGRAPHIC ALGORITHMS"]
     for item in evaluation.get("findings", []):
         classification = str(item.get("classification", "UNKNOWN")).upper()
@@ -185,11 +230,10 @@ def render_console(data: dict, color: bool = False) -> str:
             f"NVD candidates scanned: {nvd.get('results_processed', 0)} / "
             f"{nvd.get('total_results_reported')}"
         )
-    counts = nvd.get("applicability_counts", {})
+    counts = _applicability_counts(nvd)
     if counts:
-        for state in ("LIKELY_AFFECTED", "POTENTIAL", "UNKNOWN", "LIKELY_NOT_AFFECTED", "VENDOR_FIXED_UNCONFIRMED"):
-            if counts.get(state):
-                lines.append(f"{state:<25}: {counts[state]}")
+        for state in CVE_APPLICABILITY_ORDER:
+            lines.append(f"{state:<25}: {counts[state]}")
     elif nvd_items:
         lines.append(f"NVD records            : {len(nvd_items)}")
 
@@ -325,13 +369,14 @@ def _render_html(data: dict) -> str:
     """Render a structured, self-contained HTML audit report."""
     evaluation = data.get("evaluation") or {}
     findings = evaluation.get("findings") or []
-    counts = evaluation.get("counts") or {}
+    counts = _classification_counts(evaluation)
     pqc = evaluation.get("pqc") or {}
     terrapin = evaluation.get("terrapin") or {}
     banner = data.get("banner_assessment") or {}
     cve_data = data.get("cve") or {}
     nvd = cve_data.get("nvd") or {}
     nvd_items = nvd.get("items") or []
+    applicability_counts = _applicability_counts(nvd)
     vendor = cve_data.get("vendor_advisories") or {}
     vendor_items = vendor.get("items") or []
 
@@ -348,8 +393,8 @@ def _render_html(data: dict) -> str:
     )
     count_html = "".join(
         f"<tr><th>{_html_escape(key)}</th><td>{_html_escape(value)}</td></tr>"
-        for key, value in counts.items() if value
-    ) or "<tr><td colspan='2'>No findings</td></tr>"
+        for key, value in counts.items()
+    )
 
     finding_rows = []
     for item in findings:
@@ -455,6 +500,19 @@ def _render_html(data: dict) -> str:
         )
     )
 
+    applicability_html = ""
+    if applicability_counts:
+        applicability_rows = "".join(
+            f"<tr><th>{_html_escape(state)}</th>"
+            f"<td>{_html_escape(applicability_counts[state])}</td></tr>"
+            for state in CVE_APPLICABILITY_ORDER
+        )
+        applicability_html = (
+            "<h3>Applicability counts</h3>"
+            "<table><thead><tr><th>Applicability state</th><th>Count</th></tr></thead>"
+            f"<tbody>{applicability_rows}</tbody></table>"
+        )
+
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -464,7 +522,7 @@ def _render_html(data: dict) -> str:
 *{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}}
 main{{max-width:1280px;margin:32px auto;padding:0 20px}}header{{background:#0f172a;color:#fff;padding:28px;border-radius:14px}}
 h1{{margin:0 0 8px;font-size:28px}}header p{{margin:4px 0;color:#cbd5e1;overflow-wrap:anywhere}}
-h2{{font-size:20px;margin:0 0 16px}}section{{background:var(--panel);padding:22px;margin:18px 0;border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px #0f172a0a}}
+h2{{font-size:20px;margin:0 0 16px}}h3{{font-size:16px;margin:18px 0 8px}}section{{background:var(--panel);padding:22px;margin:18px 0;border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px #0f172a0a}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:18px 0}}
 .summary{{background:var(--panel);border:1px solid var(--line);padding:16px;border-radius:12px;min-width:0}}
 .summary span{{display:block;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}}
@@ -501,7 +559,7 @@ li{{margin:7px 0}}footer{{color:var(--muted);font-size:12px;padding:8px 0 32px}}
 <section><h2>SSH banner and product assessment</h2><table><tbody>{banner_rows}</tbody></table></section>
 <section><h2>Completed unauthenticated handshake</h2>{handshake_html}</section>
 <section><h2>NVD CVE applicability</h2><p><strong>Matched product records:</strong> {_html_escape(nvd.get('matched_product_records', len(nvd_items)))}</p>
-<p><strong>Applicability counts:</strong> {_html_escape(nvd.get('applicability_counts') or {})}</p>
+{applicability_html}
 <p class="note"><strong>Provider error:</strong> {_html_escape(nvd.get('error'))}</p>
 <table><thead><tr><th>CVE</th><th>CVSS</th><th>Applicability</th><th>Description / rationale / source</th></tr></thead><tbody>{''.join(cve_rows)}</tbody></table>
 <p class="note">{_html_escape(cve_data.get('important_limitation'))}</p></section>
