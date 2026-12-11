@@ -4,7 +4,7 @@
 The engine evaluates server-advertised SSH algorithms. Advertisement is not
 proof of negotiation, successful key exchange, or post-quantum identity.
 
-Unknown algorithms are always marked REVISAR. No security property is
+Unknown algorithms are always marked REVIEW. No security property is
 inferred from an algorithm name.
 """
 
@@ -20,11 +20,11 @@ from .algorithm_db import (
 
 
 CLASSIFICATIONS = (
-    "RECOMENDADO",
-    "SEGURO",
-    "DÉBIL",
-    "INSEGURO",
-    "REVISAR",
+    "RECOMMENDED",
+    "SECURE",
+    "WEAK",
+    "INSECURE",
+    "REVIEW",
 )
 
 DIRECTIONAL_FIELDS = {
@@ -62,29 +62,29 @@ def classify_rsa_dh_modulus_bits(bits: Any) -> tuple[str, str]:
     whose security strength is not equal to their raw bit count.
     """
     if isinstance(bits, bool) or not isinstance(bits, int) or bits <= 0:
-        return "REVISAR", "Modulus size is unavailable or invalid."
+        return "REVIEW", "Modulus size is unavailable or invalid."
     if bits < 2048:
-        return "INSEGURO", f"{bits}-bit modulus is below the 2048-bit minimum."
+        return "INSECURE", f"{bits}-bit modulus is below the 2048-bit minimum."
     if bits < 3072:
-        return "DÉBIL", f"{bits}-bit modulus is below the 3072-bit secure target."
+        return "WEAK", f"{bits}-bit modulus is below the 3072-bit secure target."
     if bits < 4096:
-        return "SEGURO", f"{bits}-bit modulus meets the 3072-bit secure target."
-    return "RECOMENDADO", f"{bits}-bit modulus meets or exceeds the 4096-bit recommended target."
+        return "SECURE", f"{bits}-bit modulus meets the 3072-bit secure target."
+    return "RECOMMENDED", f"{bits}-bit modulus meets or exceeds the 4096-bit recommended target."
 
 def classify(kind: str, algorithm: str) -> str:
     """Return the local policy classification for an SSH algorithm.
 
-    Unknown algorithms are deliberately classified as REVISAR.
+    Unknown algorithms are deliberately classified as REVIEW.
     """
     if not isinstance(kind, str) or not isinstance(algorithm, str):
-        return "REVISAR"
+        return "REVIEW"
 
     record = get_algorithm_record(kind.lower(), algorithm.strip())
 
     if record is None:
-        return "REVISAR"
+        return "REVIEW"
 
-    return str(record.get("classification", "REVISAR"))
+    return str(record.get("classification", "REVIEW"))
 
 
 def classify_details(kind: str, algorithm: str) -> dict[str, Any]:
@@ -93,7 +93,7 @@ def classify_details(kind: str, algorithm: str) -> dict[str, Any]:
         return {
             "name": str(algorithm),
             "type": str(kind),
-            "classification": "REVISAR",
+            "classification": "REVIEW",
             "policy_tier": "UNKNOWN",
             "pqc_resistance": "UNKNOWN",
             "lifecycle": "UNKNOWN",
@@ -108,7 +108,7 @@ def classify_details(kind: str, algorithm: str) -> dict[str, Any]:
         return {
             "name": algorithm,
             "type": kind.lower(),
-            "classification": "REVISAR",
+            "classification": "REVIEW",
             "policy_tier": "UNKNOWN",
             "pqc_resistance": "UNKNOWN",
             "lifecycle": "UNKNOWN",
@@ -444,7 +444,7 @@ def _calculate_posture(
     have weak or insecure ciphers, MACs, or host-key algorithms.
     """
     weak_or_insecure = any(
-        finding["classification"] in {"DÉBIL", "INSEGURO"}
+        finding["classification"] in {"WEAK", "INSECURE"}
         for finding in findings
     )
 

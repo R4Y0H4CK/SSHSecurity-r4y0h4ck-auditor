@@ -9,9 +9,9 @@ from pathlib import Path
 
 
 CLASSIFICATION_COLORS = {
-    "RECOMENDADO": "\033[32m", "SEGURO": "\033[92m",
-    "DÉBIL": "\033[38;5;208m", "DEBIL": "\033[38;5;208m",
-    "INSEGURO": "\033[38;5;196m",
+    "RECOMMENDED": "\033[32m", "SECURE": "\033[92m",
+    "WEAK": "\033[38;5;208m", "DEBIL": "\033[38;5;208m",
+    "INSECURE": "\033[38;5;196m",
 }
 CVSS_COLORS = {
     "CRITICAL": "\033[38;5;88m", "HIGH": "\033[38;5;196m",
@@ -19,8 +19,8 @@ CVSS_COLORS = {
 }
 RESET = "\033[0m"
 HTML_CLASSIFICATION_COLORS = {
-    "RECOMENDADO": "#00C853", "SEGURO": "#8BCF9B",
-    "DÉBIL": "#FF9800", "DEBIL": "#FF9800", "INSEGURO": "#FF1744",
+    "RECOMMENDED": "#00C853", "SECURE": "#8BCF9B",
+    "WEAK": "#FF9800", "DEBIL": "#FF9800", "INSECURE": "#FF1744",
 }
 HTML_CVSS_COLORS = {
     "CRITICAL": "#8B0000", "HIGH": "#FF1744",
@@ -106,9 +106,9 @@ def render_console(data: dict, color: bool = False) -> str:
     summary_counts = evaluation.get("counts") or {}
     if not summary_counts:
         for finding in evaluation.get("findings", []):
-            key = str(finding.get("classification", "REVISAR"))
+            key = str(finding.get("classification", "REVIEW"))
             summary_counts[key] = summary_counts.get(key, 0) + 1
-    for classification in ("RECOMENDADO", "SEGURO", "DÉBIL", "INSEGURO", "REVISAR"):
+    for classification in ("RECOMMENDED", "SECURE", "WEAK", "INSECURE", "REVIEW"):
         if summary_counts.get(classification):
             lines.append(f"{classification:<14}: {summary_counts[classification]}")
     lines += ["", "CRYPTOGRAPHIC ALGORITHMS"]
@@ -359,7 +359,7 @@ def _render_html(data: dict) -> str:
             f"<td>{_html_escape(item.get('type'))}</td>"
             f"<td>{_html_escape(item.get('algorithm'))}</td>"
             f"<td>{_html_escape(item.get('direction') or '—')}</td>"
-            f"<td>{_classification_badge(item.get('classification', 'REVISAR'))}</td>"
+            f"<td>{_classification_badge(item.get('classification', 'REVIEW'))}</td>"
             f"<td>{_html_escape(item.get('reason'))}"
             + (f"<small>References: {_html_escape(refs)}</small>" if refs else "")
             + "</td></tr>"

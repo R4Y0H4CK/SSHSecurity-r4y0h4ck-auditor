@@ -6,10 +6,10 @@ from sshsa.policy import classify, evaluate
 # ============================================================
 
 def test_classification_examples():
-    assert classify("kex", "mlkem768x25519-sha256") == "RECOMENDADO"
-    assert classify("cipher", "3des-cbc") == "INSEGURO"
-    assert classify("mac", "hmac-sha1") == "DÉBIL"
-    assert classify("hostkey", "ssh-ed25519") == "RECOMENDADO"
+    assert classify("kex", "mlkem768x25519-sha256") == "RECOMMENDED"
+    assert classify("cipher", "3des-cbc") == "INSECURE"
+    assert classify("mac", "hmac-sha1") == "WEAK"
+    assert classify("hostkey", "ssh-ed25519") == "RECOMMENDED"
 
 
 def test_pqc_is_advertisement_not_certification():
@@ -26,8 +26,8 @@ def test_pqc_is_advertisement_not_certification():
 
 def test_legacy_but_not_automatically_broken_algorithms_are_not_marked_weak():
     # These are not preferred in the baseline, but should not be mislabeled weak.
-    assert classify("hostkey", "ecdsa-sha2-nistp256") in {"SEGURO", "REVISAR"}
-    assert classify("cipher", "aes256-ctr") in {"SEGURO", "REVISAR"}
+    assert classify("hostkey", "ecdsa-sha2-nistp256") in {"SECURE", "REVIEW"}
+    assert classify("cipher", "aes256-ctr") in {"SECURE", "REVIEW"}
 
 
 # ============================================================
@@ -42,7 +42,7 @@ def test_all_approved_hybrid_kex_algorithms_are_recommended():
     ]
 
     for algorithm in approved_hybrids:
-        assert classify("kex", algorithm) == "RECOMENDADO"
+        assert classify("kex", algorithm) == "RECOMMENDED"
 
 
 def test_pqc_strict_accepts_only_approved_hybrid_kex():
@@ -70,7 +70,7 @@ def test_curve25519_is_classical_and_disqualifies_pqc_strict():
         ],
     })
 
-    assert classify("kex", "curve25519-sha256") == "SEGURO"
+    assert classify("kex", "curve25519-sha256") == "SECURE"
     assert result["pqc"]["hybrid_kex_advertised"] is True
     assert result["pqc"]["hybrid_only_advertised"] is False
     assert "curve25519-sha256" in result["pqc"]["classical_kex_algorithms"]
@@ -85,10 +85,10 @@ def test_group14_sha256_is_weak_under_project_baseline():
         ],
     })
 
-    assert classify("kex", "diffie-hellman-group14-sha256") == "DÉBIL"
+    assert classify("kex", "diffie-hellman-group14-sha256") == "WEAK"
     assert result["pqc"]["hybrid_only_advertised"] is False
     assert result["pqc"]["pqc_strict_eligible"] is False
-    assert result["counts"]["DÉBIL"] >= 1
+    assert result["counts"]["WEAK"] >= 1
 
 
 def test_unknown_kex_disqualifies_pqc_strict():
@@ -99,7 +99,7 @@ def test_unknown_kex_disqualifies_pqc_strict():
         ],
     })
 
-    assert classify("kex", "future-unregistered-kex-example") == "REVISAR"
+    assert classify("kex", "future-unregistered-kex-example") == "REVIEW"
     assert result["pqc"]["hybrid_only_advertised"] is False
     assert "future-unregistered-kex-example" in (
         result["pqc"]["unknown_kex_algorithms"]
@@ -172,10 +172,10 @@ def test_cipher_findings_preserve_client_server_direction():
     )
 
     assert c2s["direction"] == "client_to_server"
-    assert c2s["classification"] == "RECOMENDADO"
+    assert c2s["classification"] == "RECOMMENDED"
 
     assert s2c["direction"] == "server_to_client"
-    assert s2c["classification"] == "INSEGURO"
+    assert s2c["classification"] == "INSECURE"
 
 
 def test_mac_findings_preserve_client_server_direction():
@@ -199,14 +199,14 @@ def test_mac_findings_preserve_client_server_direction():
     assert any(
         finding["algorithm"] == "hmac-sha2-512-etm@openssh.com"
         and finding["direction"] == "client_to_server"
-        and finding["classification"] == "RECOMENDADO"
+        and finding["classification"] == "RECOMMENDED"
         for finding in mac_findings
     )
 
     assert any(
         finding["algorithm"] == "hmac-sha1"
         and finding["direction"] == "server_to_client"
-        and finding["classification"] == "DÉBIL"
+        and finding["classification"] == "WEAK"
         for finding in mac_findings
     )
 
@@ -254,7 +254,7 @@ def test_unknown_host_key_is_reported_for_review():
         ],
     })
 
-    assert classify("hostkey", "future-hostkey-example") == "REVISAR"
+    assert classify("hostkey", "future-hostkey-example") == "REVIEW"
     assert "future-hostkey-example" in (
         result["pqc"]["unknown_host_key_algorithms"]
     )
@@ -283,7 +283,7 @@ def test_pqc_strict_kex_does_not_hide_weak_global_algorithms():
     assert result["pqc"]["hybrid_only_advertised"] is True
     assert result["pqc"]["pqc_strict_eligible"] is True
 
-    # La postura global refleja el MAC débil.
+    # La postura global refleja el MAC WEAK.
     assert result["posture"] == "WEAK_OR_INSECURE_ALGORITHMS_ADVERTISED"
     assert result["posture"] != "HYBRID_PQC_KEX_ONLY_ADVERTISED"
 
@@ -305,9 +305,9 @@ def test_pqc_strict_is_not_a_military_certification():
 # ============================================================
 
 def test_unknown_algorithm_is_review_not_inferred_from_its_name():
-    assert classify("kex", "sha512-future-example") == "REVISAR"
-    assert classify("cipher", "aes999-future-example") == "REVISAR"
-    assert classify("mac", "hmac-future-example") == "REVISAR"
+    assert classify("kex", "sha512-future-example") == "REVIEW"
+    assert classify("cipher", "aes999-future-example") == "REVIEW"
+    assert classify("mac", "hmac-future-example") == "REVIEW"
 
 
 def test_evaluate_handles_non_dictionary_input():
@@ -328,9 +328,9 @@ def test_compression_is_evaluated_in_both_transport_directions():
     })
     findings = [item for item in result["findings"] if item["type"] == "compression"]
     assert {(item["algorithm"], item["direction"], item["classification"]) for item in findings} == {
-        ("none", "client_to_server", "SEGURO"),
-        ("zlib", "client_to_server", "INSEGURO"),
-        ("zlib@openssh.com", "server_to_client", "DÉBIL"),
+        ("none", "client_to_server", "SECURE"),
+        ("zlib", "client_to_server", "INSECURE"),
+        ("zlib@openssh.com", "server_to_client", "WEAK"),
     }
     assert result["posture"] == "WEAK_OR_INSECURE_ALGORITHMS_ADVERTISED"
 
@@ -372,7 +372,7 @@ def test_ctr_etm_is_not_classified_as_cbc_etm_terrapin_case():
 
 def test_rsa_dh_modulus_threshold_policy():
     from sshsa.policy import classify_rsa_dh_modulus_bits
-    assert classify_rsa_dh_modulus_bits(1024)[0] == "INSEGURO"
-    assert classify_rsa_dh_modulus_bits(2048)[0] == "DÉBIL"
-    assert classify_rsa_dh_modulus_bits(3072)[0] == "SEGURO"
-    assert classify_rsa_dh_modulus_bits(4096)[0] == "RECOMENDADO"
+    assert classify_rsa_dh_modulus_bits(1024)[0] == "INSECURE"
+    assert classify_rsa_dh_modulus_bits(2048)[0] == "WEAK"
+    assert classify_rsa_dh_modulus_bits(3072)[0] == "SECURE"
+    assert classify_rsa_dh_modulus_bits(4096)[0] == "RECOMMENDED"

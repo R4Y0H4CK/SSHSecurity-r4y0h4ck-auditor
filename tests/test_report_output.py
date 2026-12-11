@@ -5,11 +5,11 @@ from sshsa.report import render_console, write_reports, _cvss_severity
 def sample_data():
     return {
         "generated_at": "2026-12-08T20:30:45+00:00", "target": "192.168.1.10", "port": 22,
-        "banner": "OpenSSH", "evaluation": {"posture": "RECOMENDADO", "findings": [
-            {"classification": "RECOMENDADO", "type": "KEX", "algorithm": "mlkem768x25519-sha256"},
-            {"classification": "SEGURO", "type": "CIPHER", "algorithm": "chacha20-poly1305@openssh.com"},
-            {"classification": "DÉBIL", "type": "MAC", "algorithm": "hmac-sha1"},
-            {"classification": "INSEGURO", "type": "KEX", "algorithm": "diffie-hellman-group1-sha1"}], "pqc": {}},
+        "banner": "OpenSSH", "evaluation": {"posture": "RECOMMENDED", "findings": [
+            {"classification": "RECOMMENDED", "type": "KEX", "algorithm": "mlkem768x25519-sha256"},
+            {"classification": "SECURE", "type": "CIPHER", "algorithm": "chacha20-poly1305@openssh.com"},
+            {"classification": "WEAK", "type": "MAC", "algorithm": "hmac-sha1"},
+            {"classification": "INSECURE", "type": "KEX", "algorithm": "diffie-hellman-group1-sha1"}], "pqc": {}},
         "negotiation_prediction": {}, "cve": {"nvd": {"items": [
             {"id": "CVE-2026-10001", "description": "Critical test vulnerability", "cvss_version": "3.1", "cvss_score": 9.8, "cvss_severity": "CRITICAL"},
             {"id": "CVE-2026-10002", "description": "High test vulnerability", "cvss_version": "4.0", "cvss_score": 8.0, "cvss_severity": "HIGH"},

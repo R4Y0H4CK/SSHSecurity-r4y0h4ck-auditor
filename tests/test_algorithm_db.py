@@ -26,7 +26,7 @@ def test_hybrid_pqc_kex_records_are_complete():
     for name in expected:
         record = get_algorithm_record("kex", name)
         assert record is not None
-        assert record["classification"] == "RECOMENDADO"
+        assert record["classification"] == "RECOMMENDED"
         assert record["pqc_resistance"] == "HYBRID"
         assert record["policy_tier"] == "PQC_STRICT"
         assert record["components"]
@@ -41,7 +41,7 @@ def test_curve25519_is_classical_not_pqc():
     ):
         record = get_algorithm_record("kex", name)
         assert record is not None
-        assert record["classification"] == "SEGURO"
+        assert record["classification"] == "SECURE"
         assert record["pqc_resistance"] == "NOT_PQ_SAFE"
         assert record["policy_tier"] == "CLASSICAL_COMPATIBILITY"
 
@@ -55,7 +55,7 @@ def test_group14_sha256_is_below_project_security_target():
     assert record is not None
     assert record["modulus_bits"] == 2048
     assert record["estimated_classical_security_bits"] == 112
-    assert record["classification"] == "DÉBIL"
+    assert record["classification"] == "WEAK"
 
 
 def test_group_exchange_does_not_claim_known_modulus_size():
@@ -66,7 +66,7 @@ def test_group_exchange_does_not_claim_known_modulus_size():
 
     assert record is not None
     assert record["modulus_bits"] is None
-    assert record["classification"] == "REVISAR"
+    assert record["classification"] == "REVIEW"
 
 
 def test_kex_extensions_are_informational_not_crypto_algorithms():
@@ -96,10 +96,10 @@ def test_known_algorithms_includes_hybrid_and_classical_kex():
 
 def test_database_records_are_returned_as_independent_copies():
     first = get_algorithm_record("kex", "mlkem768x25519-sha256")
-    first["classification"] = "INSEGURO"
+    first["classification"] = "INSECURE"
 
     second = get_algorithm_record("kex", "mlkem768x25519-sha256")
-    assert second["classification"] == "RECOMENDADO"
+    assert second["classification"] == "RECOMMENDED"
 
 
 # ---------------------------------------------------------------------------
@@ -128,11 +128,11 @@ def test_additional_classical_kex_algorithms_are_known(name):
     assert record["type"] == "kex"
     assert record["pqc_resistance"] == "NOT_PQ_SAFE"
     assert record["classification"] in {
-        "RECOMENDADO",
-        "SEGURO",
-        "DÉBIL",
-        "INSEGURO",
-        "REVISAR",
+        "RECOMMENDED",
+        "SECURE",
+        "WEAK",
+        "INSECURE",
+        "REVIEW",
     }
     assert record["reason"]
     assert record["references"]
@@ -193,11 +193,11 @@ def test_hostkey_algorithms_are_registered(name):
     assert record is not None
     assert record["type"] == "hostkey"
     assert record["classification"] in {
-        "RECOMENDADO",
-        "SEGURO",
-        "DÉBIL",
-        "INSEGURO",
-        "REVISAR",
+        "RECOMMENDED",
+        "SECURE",
+        "WEAK",
+        "INSECURE",
+        "REVIEW",
     }
     assert record["reason"]
 
@@ -207,7 +207,7 @@ def test_legacy_hostkey_algorithms_are_not_marked_recommended():
         record = get_algorithm_record("hostkey", name)
 
         assert record is not None
-        assert record["classification"] == "INSEGURO"
+        assert record["classification"] == "INSECURE"
 
 
 def test_draft_pqc_hostkey_identifiers_are_not_automatically_recommended():
@@ -221,7 +221,7 @@ def test_draft_pqc_hostkey_identifiers_are_not_automatically_recommended():
         record = get_algorithm_record("hostkey", name)
 
         assert record is not None
-        assert record["classification"] == "REVISAR"
+        assert record["classification"] == "REVIEW"
 
 
 # ---------------------------------------------------------------------------
@@ -266,11 +266,11 @@ def test_cipher_algorithms_are_registered(name):
     assert record is not None
     assert record["type"] == "cipher"
     assert record["classification"] in {
-        "RECOMENDADO",
-        "SEGURO",
-        "DÉBIL",
-        "INSEGURO",
-        "REVISAR",
+        "RECOMMENDED",
+        "SECURE",
+        "WEAK",
+        "INSECURE",
+        "REVIEW",
     }
     assert record["reason"]
 
@@ -285,7 +285,7 @@ def test_legacy_stream_and_null_ciphers_are_insecure():
         record = get_algorithm_record("cipher", name)
 
         assert record is not None
-        assert record["classification"] == "INSEGURO"
+        assert record["classification"] == "INSECURE"
 
 
 def test_aead_ciphers_are_registered_as_ciphers():
@@ -307,24 +307,24 @@ def test_aead_ciphers_are_registered_as_ciphers():
 @pytest.mark.parametrize(
     ("name", "classification"),
     [
-        ("hmac-sha2-512-etm@openssh.com", "RECOMENDADO"),
-        ("hmac-sha2-256-etm@openssh.com", "RECOMENDADO"),
-        ("umac-128-etm@openssh.com", "RECOMENDADO"),
-        ("hmac-sha2-512", "SEGURO"),
-        ("hmac-sha2-256", "SEGURO"),
-        ("umac-128@openssh.com", "SEGURO"),
-        ("hmac-md5", "INSEGURO"),
-        ("hmac-md5-96", "INSEGURO"),
-        ("hmac-md5-etm@openssh.com", "INSEGURO"),
-        ("hmac-md5-96-etm@openssh.com", "INSEGURO"),
-        ("hmac-sha1-96", "INSEGURO"),
-        ("hmac-sha1-96-etm@openssh.com", "INSEGURO"),
-        ("hmac-sha1", "DÉBIL"),
-        ("hmac-sha1-etm@openssh.com", "DÉBIL"),
-        ("hmac-ripemd160", "DÉBIL"),
-        ("hmac-ripemd160-etm@openssh.com", "DÉBIL"),
-        ("umac-64@openssh.com", "DÉBIL"),
-        ("umac-64-etm@openssh.com", "DÉBIL"),
+        ("hmac-sha2-512-etm@openssh.com", "RECOMMENDED"),
+        ("hmac-sha2-256-etm@openssh.com", "RECOMMENDED"),
+        ("umac-128-etm@openssh.com", "RECOMMENDED"),
+        ("hmac-sha2-512", "SECURE"),
+        ("hmac-sha2-256", "SECURE"),
+        ("umac-128@openssh.com", "SECURE"),
+        ("hmac-md5", "INSECURE"),
+        ("hmac-md5-96", "INSECURE"),
+        ("hmac-md5-etm@openssh.com", "INSECURE"),
+        ("hmac-md5-96-etm@openssh.com", "INSECURE"),
+        ("hmac-sha1-96", "INSECURE"),
+        ("hmac-sha1-96-etm@openssh.com", "INSECURE"),
+        ("hmac-sha1", "WEAK"),
+        ("hmac-sha1-etm@openssh.com", "WEAK"),
+        ("hmac-ripemd160", "WEAK"),
+        ("hmac-ripemd160-etm@openssh.com", "WEAK"),
+        ("umac-64@openssh.com", "WEAK"),
+        ("umac-64-etm@openssh.com", "WEAK"),
     ],
 )
 def test_mac_algorithms_follow_project_policy(name, classification):
@@ -344,11 +344,11 @@ def test_all_known_mac_algorithms_have_explicit_classification():
 
         assert record is not None
         assert record["classification"] in {
-            "RECOMENDADO",
-            "SEGURO",
-            "DÉBIL",
-            "INSEGURO",
-            "REVISAR",
+            "RECOMMENDED",
+            "SECURE",
+            "WEAK",
+            "INSECURE",
+            "REVIEW",
         }
 
 
@@ -359,9 +359,9 @@ def test_all_known_mac_algorithms_have_explicit_classification():
 @pytest.mark.parametrize(
     ("name", "classification"),
     [
-        ("none", "SEGURO"),
-        ("zlib@openssh.com", "DÉBIL"),
-        ("zlib", "INSEGURO"),
+        ("none", "SECURE"),
+        ("zlib@openssh.com", "WEAK"),
+        ("zlib", "INSECURE"),
     ],
 )
 def test_compression_algorithms_are_registered(name, classification):
@@ -425,7 +425,7 @@ def test_non_kex_record_contains_expected_common_fields():
     assert record is not None
     assert record["name"] == "hmac-sha2-512-etm@openssh.com"
     assert record["type"] == "mac"
-    assert record["classification"] == "RECOMENDADO"
+    assert record["classification"] == "RECOMMENDED"
     assert record["reason"]
     assert "policy_tier" in record
     assert "lifecycle" in record
@@ -459,4 +459,4 @@ def test_dh_4096_bits_is_recommended_by_project_policy():
     record = get_algorithm_record("kex", "diffie-hellman-group16-sha512")
     assert record is not None
     assert record["modulus_bits"] == 4096
-    assert record["classification"] == "RECOMENDADO"
+    assert record["classification"] == "RECOMMENDED"
