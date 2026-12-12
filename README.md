@@ -1,138 +1,367 @@
 # SSHSecurity-r4y0h4ck-auditor
 
-Independent Python 3 SSH security auditor. It analyzes SSH cryptographic algorithms, hybrid post-quantum key exchange (PQC), host-key identity signals, SSH protocol behavior, and version-scoped CVE references. It provides CLI, JSON, and HTML reports.
+**Remote SSH Cryptographic Security & Post-Quantum Readiness Auditor**
 
-> **Status:** Professional SSH scanner
 
-## Version 0.3.0
 
-## Capabilities
+<p align="center">
+  <img src="docs/images/project-banner.png"
+       alt="SSHSecurity-r4y0h4ck-auditor - SSH Cryptographic Security"
+       width="100%">
+</p>
 
-- Reads the SSH identification banner and initial plaintext `SSH_MSG_KEXINIT` without Nmap, NSE, Lua, or external SSH scanning binaries.
-- Enumerates KEX, server host-key algorithm names, encryption, MAC, compression, and language lists.
-- Applies the local policy classifications `RECOMENDADO`, `SEGURO`, `DÉBIL`, `INSEGURO`, and `REVISAR`, including both directions of SSH compression.
-- Assesses Terrapin-relevant advertised combinations (ChaCha20-Poly1305 and CBC + EtM) and the server strict-KEX marker without claiming negotiated exposure from KEXINIT alone.
-- Produces a structured HTML report with per-algorithm rationale, directions, classification counts, Terrapin, PQC, CVE applicability, and scope limitations.
-- Identifies supported hybrid PQC KEX names, including ML-KEM-768/X25519 and SNTRUP761/X25519.
-- Predicts RFC 4253 algorithm selection using the auditor's client preference order. A prediction is not proof of a completed key exchange.
-- Optionally completes an unauthenticated transport handshake with Paramiko to observe negotiated algorithms, server host key size, and SHA-256 fingerprint.
-- Parses supported SSH software banners (OpenSSH, OpenSSH for Windows, Dropbear, and libssh) and compares upstream versions against recursive NVD CPE affected-version configurations.
-- Optionally queries OSV when the operator supplies the exact package name, ecosystem, and installed package version.
-- Writes JSON and HTML reports.
+SSHSecurity-r4y0h4ck-auditor is an independent Python command-line tool for remotely assessing SSH server security posture. It examines SSH protocol capabilities, cryptographic algorithms, key-exchange configuration, host-key algorithms, compression, and post-quantum cryptographic readiness.
 
-## CVE applicability model
+It also provides CVE intelligence based on detected software information and publicly available vulnerability data, with explicit applicability states and assessment limitations.
 
-NVD keyword search is used only to retrieve candidate records. The auditor processes all NVD result pages returned for the search, then includes target-specific records only when NVD CPE data identifies the detected product. Nested CPE `AND`/`OR` conditions are evaluated recursively using three-valued logic (true/false/unknown); non-vulnerable CPE entries are treated as contextual platform predicates, not vulnerable products. Missing OS/platform evidence remains unknown or potential rather than being assumed true.
+The tool performs its initial assessment without Nmap, NSE scripts, SSH credentials, or remote command execution.
 
-Possible states:
+## Version
 
-- `LIKELY_AFFECTED`: the upstream banner version falls inside a matching NVD affected range and no vendor hint was identified.
-- `POTENTIAL`: the upstream version falls inside an affected range, but the banner also contains a vendor/distribution hint. Vendor backports and package revisions cannot be verified remotely.
-- `LIKELY_NOT_AFFECTED`: the upstream version falls outside the matching NVD affected range. Vendor packaging may still differ.
-- `UNKNOWN`: NVD does not provide a matching vulnerable product CPE, or version/configuration predicates cannot be evaluated.
-- A wildcard CPE version (`*`) without explicit version bounds and a not-applicable marker (`-`) are not treated as an unrestricted affected range.
-- `VENDOR_FIXED_UNCONFIRMED`: reserved for future vendor-advisory evidence; it is not inferred from a generic banner.
+**Current release: 0.3.0**
 
-The parser never treats a banner comment such as `Debian-4` as an exact Debian package version. It does not infer a derivative distribution simply because a banner contains a generic Debian identifier. The banner can suggest a vendor family, but it cannot prove the exact distribution release, package revision, build options, or whether a security backport is installed.
+## Key Features
 
-CVSS severity describes the severity of a CVE; it does not prove that the audited host is affected or exploitable. Algorithm weaknesses are evaluated separately and do not automatically imply a CVE.
+### Remote SSH discovery
 
-## Important limitations
+- Retrieves and parses the SSH identification banner.
+- Handles SSH pre-banner messages.
+- Performs initial SSH protocol identification and KEXINIT enumeration.
+- Supports non-standard SSH ports.
+- Does not require Nmap, NSE, or external SSH scanning binaries.
 
-- Initial KEXINIT enumeration is unauthenticated and does not complete key exchange.
-- Terrapin results are capability-based indicators: advertised cipher/MAC combinations and strict-KEX extension markers do not prove the negotiated algorithms or exploitability.
-- Compression is assessed independently for client-to-server and server-to-client; offering `none` does not neutralize an additional weak or insecure compression option.
-- RSA/DH raw modulus thresholds are 1024-bit insecure, 2048-bit weak, 3072-bit secure, and 4096-bit recommended. These raw-bit thresholds are not applied to EC/EdDSA key lengths.
-- Negotiation prediction is based on the auditor's configured client offer; use `--verify-handshake` to attempt a completed unauthenticated handshake.
-- A host-key fingerprint is observed, not trusted. It is not validated against `known_hosts` or an independently trusted fingerprint.
-- Host-key size and actual negotiated algorithms are available only when the optional handshake completes and the installed Paramiko version exposes the metadata.
-- PQC KEX advertisement is not proof of PQC negotiation. Hybrid KEX does not make classical host-key signatures post-quantum.
-- NVD CPE ranges are upstream product evidence, not distribution security advisories. Debian, Ubuntu, Kali, and other vendors may backport fixes without changing the upstream version shown in the banner.
-- Direct ingestion of Debian Security Tracker, Ubuntu USN/OVAL, Red Hat CSAF/errata, and other vendor advisory feeds is not yet implemented.
-- OSV results are queried only for exact package coordinates supplied by the operator; a remote SSH banner is not used as an OSV package version.
+### Cryptographic assessment
+
+- Enumerates key-exchange (KEX) algorithms.
+- Identifies server host-key algorithm names.
+- Evaluates encryption algorithms and MACs.
+- Assesses compression algorithms independently in both traffic directions.
+- Classifies findings using five internal security levels:
+  - `RECOMMENDED`
+  - `SECURE`
+  - `WEAK`
+  - `INSECURE`
+  - `REVIEW`
+- Provides explanations and security recommendations for identified algorithms.
+
+### Post-quantum readiness
+
+- Identifies supported hybrid post-quantum key-exchange algorithms.
+- Recognizes ML-KEM/X25519 and SNTRUP761/X25519 families.
+- Distinguishes advertised PQC capabilities from algorithms actually negotiated.
+- Reports classical cryptographic exposure separately from PQC readiness.
+
+### SSH protocol security
+
+- Evaluates Terrapin-relevant advertised cipher and MAC combinations.
+- Identifies Strict KEX extension markers.
+- Reports potential protocol-level weaknesses without claiming exploitability from enumeration alone.
+- Predicts algorithm selection according to the auditor's configured client preferences.
+
+### Optional handshake verification
+
+With the optional Paramiko dependency, the auditor can attempt a completed unauthenticated SSH transport handshake to collect additional information, including:
+
+- Negotiated algorithms, when exposed by the SSH library.
+- Server host-key information.
+- Host-key size, when available.
+- SHA-256 host-key fingerprint.
+
+This operation does not authenticate a user or execute remote commands.
+
+### CVE intelligence
+
+- Retrieves vulnerability records from the NVD.
+- Evaluates applicable product and version information using available CPE configurations.
+- Supports recursive NVD configuration evaluation, including logical AND/OR conditions.
+- Distinguishes likely affected, potentially affected, likely not affected, and unknown results.
+- Supports optional OSV enrichment when exact package coordinates and version information are supplied.
+
+CVE severity and CVE applicability are evaluated separately. A CVSS score does not prove that a remote host is affected or exploitable.
+
+### Reporting
+
+- Human-readable console output.
+- Structured JSON reports.
+- Standalone HTML reports.
+- Timestamped report filenames.
+- Separate algorithm findings, applicability information, and assessment limitations.
+
+### Internationalization
+
+The command-line interface and generated reports support:
+
+- English (`en`) - default language.
+- Spanish (`es`) - optional language selection.
+- Portuguese (pt) - optional language selection.
+
+Technical identifiers, algorithm names, CVE identifiers, and internal classification values remain consistent across languages.
 
 ## Requirements
 
-- Python 3.10+
-- Network access to the authorized SSH target
-- Optional Internet access for NVD/OSV enrichment
-- Optional Paramiko for completed unauthenticated handshake and host-key collection
-- No Nmap required
+- Python 3.10 or newer.
+- Network connectivity to the authorized SSH target.
+- Internet access for online NVD/OSV enrichment.
+- Optional Paramiko dependency for completed SSH handshake verification.
 
-## Install
+Nmap is not required.
+
+## Installation
+
+Clone the repository:
 
 ```bash
 git clone https://github.com/R4Y0H4CK/SSHSecurity-r4y0h4ck-auditor.git
 cd SSHSecurity-r4y0h4ck-auditor
+```
+
+Create and activate a virtual environment:
+
+```bash
 python3 -m venv .venv
-. .venv/bin/activate
+source .venv/bin/activate
+```
+
+Upgrade pip and install the project:
+
+```bash
 python -m pip install --upgrade pip
 python -m pip install -e .
 ```
 
-Optional dependencies:
+### Optional dependencies
+
+For completed SSH handshake verification:
 
 ```bash
 python -m pip install -e '.[handshake]'
+```
+
+For development and testing:
+
+```bash
 python -m pip install -e '.[dev]'
 ```
 
 ## Usage
 
-Only scan systems for which you have explicit authorization.
+Only assess systems for which you have explicit authorization.
+
+### Basic remote assessment
 
 ```bash
-# Banner + KEXINIT enumeration + local assessment + NVD version applicability
 ssh-security-auditor --target 192.0.2.10
+```
 
-# Include a completed unauthenticated SSH transport handshake
-ssh-security-auditor --target server.example.org --verify-handshake --format all
+### Specify a custom SSH port
 
-# Non-standard SSH port
-ssh-security-auditor --target 192.0.2.10 --port 2222 --format all
+```bash
+ssh-security-auditor --target 192.0.2.10 --port 2222
+```
 
-# Offline/local algorithm assessment without NVD requests
+### Generate JSON and HTML reports
+
+```bash
+ssh-security-auditor --target 192.0.2.10 --format all
+```
+
+### Verify the SSH handshake
+
+```bash
+ssh-security-auditor --target server.example.org --verify-handshake
+```
+
+### Skip online CVE enrichment
+
+```bash
 ssh-security-auditor --target 192.0.2.10 --no-cve
 ```
 
-For exact-package OSV enrichment, supply verified package metadata obtained through an authorized administrative channel (not guessed from the SSH banner):
+### Select the report language
+
+English:
+
+```bash
+ssh-security-auditor --target 192.0.2.10 --lang en
+```
+
+Spanish:
+
+```bash
+ssh-security-auditor --target 192.0.2.10 --lang es
+```
+Portuguese:
+
+```bash
+ssh-security-auditor --target 192.0.2.10 --lang pt
+```
+
+### Customize the connection timeout
+
+```bash
+ssh-security-auditor --target 192.0.2.10 --timeout 10
+```
+
+### Specify an output directory
+
+```bash
+ssh-security-auditor --target 192.0.2.10 --output reports/
+```
+
+### Optional OSV package enrichment
+
+When exact package information is available through an authorized administrative channel, it can be supplied explicitly:
 
 ```bash
 ssh-security-auditor --target 192.0.2.10 \
-  --package openssh-server --ecosystem Debian --package-version '1:9.2p1-2+deb12uX'
+  --package openssh-server \
+  --ecosystem Debian \
+  --package-version '1:10.3p1-4'
 ```
 
-The package/version above is an example only.
+The package version must represent verified package metadata. It must not be inferred from the SSH banner.
 
-## Output
-
-`--format all` writes timestamped `<prefix>.json` and `<prefix>.html` files. Console output is always printed. Use `--output path/to/directory` to choose the report directory.
-
-## Security model
-
-- No `shell=True`, subprocess, Nmap, NSE, or Lua execution.
-- No credentials, password attempts, remote commands, port sweeps, brute force, or DoS functions.
-- Bounded identification-line length, SSH packet size, socket timeout, and vulnerability-provider response size.
-- NVD/OSV data are treated as untrusted external input and are never executed.
-- Optional Paramiko handshake completes only the unauthenticated SSH transport negotiation; it does not authenticate a user.
-
-## Development and tests
+Consult the command help for all available options:
 
 ```bash
-python -m pip install -e '.[dev]'
+ssh-security-auditor --help
+```
+## Screenshots
+
+### Console assessment
+
+![Console assessment](docs/images/terminal-scan.png)
+
+### HTML security report
+
+![HTML report1](docs/images/html-report-ssh-ssecurity-auditor.png)
+
+![HTML report2](docs/images/html-report-ssh-ssecurity-auditor-2.png)
+
+## CVE Applicability and Detection Limitations
+
+Remote SSH assessments normally do not have access to the target operating system's installed packages, security update history, or vendor-specific patch state.
+
+For this reason, the auditor uses the SSH banner and available vulnerability database information as remote evidence.
+
+The following applicability states are used:
+
+| State                 | Meaning                                                                                                     |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `LIKELY_AFFECTED`     | The detected upstream version falls within a matching affected range, without an identified vendor hint.    |
+| `POTENTIAL`           | Version evidence suggests applicability, but vendor packaging or backported fixes cannot be verified.       |
+| `LIKELY_NOT_AFFECTED` | The detected upstream version falls outside the matching affected range.                                    |
+| `UNKNOWN`             | Product identification, CPE information, or version conditions are insufficient to determine applicability. |
+
+Important considerations:
+
+- SSH banners can be modified, masked, or inaccurate.
+- Vendor distributions may backport security fixes without changing the upstream version.
+- A vendor identifier in a banner does not establish the exact operating-system release or installed package version.
+- NVD CPE information describes product applicability; it does not replace vendor security advisories.
+- CVSS severity indicates vulnerability severity, not proof of remote exploitability.
+- Weak cryptographic algorithms are reported independently and do not automatically imply a CVE.
+
+The assessment should therefore be interpreted as a remote security posture evaluation, not as a definitive verification of the target's installed software or patch state.
+
+## Security Model and Scope
+
+The initial assessment is designed to be non-authenticated and minimally intrusive.
+
+The tool does not perform:
+
+- SSH password or credential attempts.
+- Brute-force attacks.
+- Remote command execution.
+- Privilege escalation.
+- Port scanning or network discovery.
+- Denial-of-service testing.
+- Nmap or NSE execution.
+
+The initial probe reads the SSH identification string and the server's initial plaintext KEXINIT message.
+
+Optional handshake verification completes the unauthenticated SSH transport negotiation but does not authenticate a user.
+
+The tool applies bounded input and network handling, including identification-line limits, SSH packet-size limits, socket timeouts, and response-size limits for vulnerability providers.
+
+## Project Structure
+
+```text
+SSHSecurity-r4y0h4ck-auditor/
+├── docs/
+│   └── images/
+│       ├── project-banner.png
+│       ├── terminal-scan.png
+│       ├── html-report-ssh-ssecurity-auditor.png
+│       └── html-report-ssh-ssecurity-auditor-2.png
+├── sshsa/
+│   ├── __init__.py
+│   ├── cli.py
+│   ├── sshprobe.py
+│   ├── handshake.py
+│   ├── banner.py
+│   ├── policy.py
+│   ├── algorithm_db.py
+│   ├── cve.py
+│   ├── report.py
+│   └── i18n.py
+├── tests/
+│   ├── test_algorithm_db.py
+│   ├── test_banner.py
+│   ├── test_cve_applicability.py
+│   ├── test_cve_cvss.py
+│   ├── test_handshake.py
+│   ├── test_i18n.py
+│   ├── test_policy.py
+│   ├── test_report_output.py
+│   └── test_sshprobe.py
+├── README.md
+├── LICENSE
+└── pyproject.toml
+```
+
+## Development and Testing
+
+Install development dependencies:
+
+```bash
+python -m pip install -e '.[dev,handshake]'
+```
+
+Compile the source and tests:
+
+```bash
 python -m compileall -q sshsa tests
+```
+
+Run the test suite:
+
+```bash
 python -m pytest -q
 ```
 
-## Data sources
+Check whitespace and patch formatting:
 
-- NVD CVE API: https://nvd.nist.gov/developers/vulnerabilities
-- NVD CPE applicability: https://nvd.nist.gov/products/cpe
-- OSV API: https://osv.dev/docs/
-- NIST FIPS 203 (ML-KEM): https://csrc.nist.gov/pubs/fips/203/final
-- SSH protocol: RFC 4253, https://www.rfc-editor.org/rfc/rfc4253
-- Paramiko: https://www.paramiko.org/
+```bash
+git diff --check
+```
+
+## Data Sources and Technical References
+
+- [NIST National Vulnerability Database (NVD)](https://nvd.nist.gov/)
+- [NVD CPE Dictionary](https://nvd.nist.gov/products/cpe)
+- [Open Source Vulnerabilities (OSV)](https://osv.dev/)
+- [RFC 4253 — SSH Transport Layer Protocol](https://www.rfc-editor.org/rfc/rfc4253)
+- [RFC 8308 — Extension Negotiation in SSH](https://www.rfc-editor.org/rfc/rfc8308)
+- [NIST FIPS 203 — Module-Lattice-Based Key-Encapsulation Mechanism](https://csrc.nist.gov/pubs/fips/203/final)
+- [Paramiko Documentation](https://www.paramiko.org/)
 
 ## License
 
-MIT. See `LICENSE`.
+This project is distributed under the MIT License. See [LICENSE](LICENSE) for details.
+
+## Responsible Use
+
+This tool is intended for authorized security assessments, defensive security operations, research, and SSH configuration analysis.
+
+Users are responsible for obtaining appropriate authorization before assessing any remote system.
